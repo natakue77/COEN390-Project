@@ -18,6 +18,16 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
+import com.google.firebase.database.DatabaseReference;
+import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ValueEventListener;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -34,6 +44,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 
 public class ExerciseListActivity extends AppCompatActivity {
+
+    private DatabaseReference customExercisesRef;
+
+    private final ArrayList<String> customExercisesFromDatabase =
+            new ArrayList<>();
 
     private LinearLayout exerciseContainer;
     private TextView tvCategoryTitle;
@@ -151,7 +166,26 @@ public class ExerciseListActivity extends AppCompatActivity {
             btnAddSelected.setVisibility(View.GONE);
         }
 
-        displayExercises();
+        String userId = FirebaseAuth.getInstance().getUid();
+
+        if (userId != null) {
+            customExercisesRef = FirebaseDatabase.getInstance()
+                    .getReference("users")
+                    .child(userId)
+                    .child("customExercises")
+                    .child(currentCategory);
+
+            loadCustomExercisesFromDatabase();
+
+        } else {
+            Toast.makeText(
+                    this,
+                    "Please sign in to load your custom exercises.",
+                    Toast.LENGTH_LONG
+            ).show();
+
+            displayExercises();
+        }
     }
 
     @Override
@@ -292,15 +326,95 @@ public class ExerciseListActivity extends AppCompatActivity {
             addExerciseCard(exercise, false);
         }
 
-        JSONArray customExercises = getCustomExercises();
-
-        for (int i = 0; i < customExercises.length(); i++) {
-            try {
-                addExerciseCard(customExercises.getString(i), true);
-            } catch (JSONException e) {
-                e.printStackTrace();
-            }
+        for (String customExercise : customExercisesFromDatabase) {
+            addExerciseCard(customExercise, true);
         }
+    }
+    private void loadCustomExercisesFromDatabase() {
+
+        customExercisesRef.addListenerForSingleValueEvent(
+                new ValueEventListener() {
+
+                    @Override
+                    public void onDataChange(DataSnapshot snapshot) {
+
+                        customExercisesFromDatabase.clear();
+
+                        // Load exercises already saved in Firebase.
+                        for (DataSnapshot child : snapshot.getChildren()) {
+
+                            String name = child.getValue(String.class);
+
+                            if (name != null && !name.trim().isEmpty()
+                                    && !containsIgnoreCase(
+                                    customExercisesFromDatabase, name)) {
+
+                                customExercisesFromDatabase.add(name);
+                            }
+                        }
+
+                        // Migrate exercises previously saved locally.
+                        JSONArray oldLocalExercises = getCustomExercises();
+
+                        Map<String, Object> migrationUpdates = new HashMap<>();
+
+                        for (int i = 0; i < oldLocalExercises.length(); i++) {
+
+                            String name = oldLocalExercises.optString(i, "").trim();
+
+                            if (name.isEmpty()
+                                    || containsIgnoreCase(
+                                    customExercisesFromDatabase, name)) {
+                                continue;
+                            }
+
+                            DatabaseReference newExercise = customExercisesRef.push();
+
+                            migrationUpdates.put(newExercise.getKey(), name);
+                            customExercisesFromDatabase.add(name);
+                        }
+
+                        if (migrationUpdates.isEmpty()) {
+                            displayExercises();
+                            return;
+                        }
+
+                        customExercisesRef.updateChildren(migrationUpdates)
+                                .addOnSuccessListener(unused -> {
+
+                                    // Remove the old local copy after successful migration.
+                                    getSharedPreferences(PREF_NAME, MODE_PRIVATE)
+                                            .edit()
+                                            .remove(KEY_CATEGORY_PREFIX + currentCategory)
+                                            .apply();
+
+                                    displayExercises();
+                                })
+                                .addOnFailureListener(error -> {
+
+                                    displayExercises();
+
+                                    Toast.makeText(
+                                            ExerciseListActivity.this,
+                                            "Could not sync existing exercises: "
+                                                    + error.getMessage(),
+                                            Toast.LENGTH_LONG
+                                    ).show();
+                                });
+                    }
+
+                    @Override
+                    public void onCancelled(DatabaseError error) {
+
+                        Toast.makeText(
+                                ExerciseListActivity.this,
+                                "Could not load exercises: " + error.getMessage(),
+                                Toast.LENGTH_LONG
+                        ).show();
+
+                        displayExercises();
+                    }
+                });
     }
 
     private void addExerciseCard(String exerciseName, boolean isCustom) {
@@ -661,28 +775,47 @@ public class ExerciseListActivity extends AppCompatActivity {
 
     private void saveCustomWorkout(String name) {
 
-        JSONArray exercises = getCustomExercises();
-
-        for (int i = 0; i < exercises.length(); i++) {
-            if (exercises.optString(i).equalsIgnoreCase(name)) {
-                Toast.makeText(
-                        this,
-                        "This exercise already exists.",
-                        Toast.LENGTH_SHORT
-                ).show();
-                return;
-            }
+        if (customExercisesRef == null) {
+            Toast.makeText(
+                    this,
+                    "Unable to connect to your account.",
+                    Toast.LENGTH_SHORT
+            ).show();
+            return;
         }
 
-        exercises.put(name);
-        saveCustomExercises(exercises);
-        displayExercises();
+        if (containsIgnoreCase(customExercisesFromDatabase, name)) {
+            Toast.makeText(
+                    this,
+                    "This exercise already exists.",
+                    Toast.LENGTH_SHORT
+            ).show();
+            return;
+        }
 
-        Toast.makeText(
-                this,
-                "Custom exercise added!",
-                Toast.LENGTH_SHORT
-        ).show();
+        DatabaseReference newExerciseRef = customExercisesRef.push();
+
+        newExerciseRef.setValue(name)
+                .addOnSuccessListener(unused -> {
+
+                    customExercisesFromDatabase.add(name);
+
+                    displayExercises();
+
+                    Toast.makeText(
+                            this,
+                            "Custom exercise saved to database!",
+                            Toast.LENGTH_SHORT
+                    ).show();
+                })
+                .addOnFailureListener(error -> {
+
+                    Toast.makeText(
+                            this,
+                            "Could not save exercise: " + error.getMessage(),
+                            Toast.LENGTH_LONG
+                    ).show();
+                });
     }
 
     private void confirmRemoveWorkout(String name) {
@@ -726,25 +859,81 @@ public class ExerciseListActivity extends AppCompatActivity {
 
     private void removeCustomWorkout(String name) {
 
-        JSONArray oldExercises = getCustomExercises();
-        JSONArray newExercises = new JSONArray();
-
-        for (int i = 0; i < oldExercises.length(); i++) {
-            String exercise = oldExercises.optString(i);
-
-            if (!exercise.equals(name)) {
-                newExercises.put(exercise);
-            }
+        if (customExercisesRef == null) {
+            Toast.makeText(
+                    this,
+                    "Unable to connect to your account.",
+                    Toast.LENGTH_SHORT
+            ).show();
+            return;
         }
 
-        saveCustomExercises(newExercises);
-        displayExercises();
+        customExercisesRef.addListenerForSingleValueEvent(
+                new ValueEventListener() {
 
-        Toast.makeText(
-                this,
-                "Exercise removed.",
-                Toast.LENGTH_SHORT
-        ).show();
+                    @Override
+                    public void onDataChange(DataSnapshot snapshot) {
+
+                        for (DataSnapshot child : snapshot.getChildren()) {
+
+                            String savedName = child.getValue(String.class);
+
+                            if (savedName != null
+                                    && savedName.equalsIgnoreCase(name)) {
+
+                                child.getRef().removeValue()
+                                        .addOnSuccessListener(unused -> {
+
+                                            for (int i =
+                                                 customExercisesFromDatabase.size() - 1;
+                                                 i >= 0; i--) {
+
+                                                if (customExercisesFromDatabase
+                                                        .get(i).equalsIgnoreCase(name)) {
+
+                                                    customExercisesFromDatabase.remove(i);
+                                                }
+                                            }
+
+                                            displayExercises();
+
+                                            Toast.makeText(
+                                                    ExerciseListActivity.this,
+                                                    "Exercise removed.",
+                                                    Toast.LENGTH_SHORT
+                                            ).show();
+                                        })
+                                        .addOnFailureListener(error -> {
+
+                                            Toast.makeText(
+                                                    ExerciseListActivity.this,
+                                                    "Could not remove exercise: "
+                                                            + error.getMessage(),
+                                                    Toast.LENGTH_LONG
+                                            ).show();
+                                        });
+
+                                return;
+                            }
+                        }
+
+                        Toast.makeText(
+                                ExerciseListActivity.this,
+                                "Exercise could not be found.",
+                                Toast.LENGTH_SHORT
+                        ).show();
+                    }
+
+                    @Override
+                    public void onCancelled(DatabaseError error) {
+
+                        Toast.makeText(
+                                ExerciseListActivity.this,
+                                "Could not remove exercise: " + error.getMessage(),
+                                Toast.LENGTH_LONG
+                        ).show();
+                    }
+                });
     }
 
     private int dp(int value) {

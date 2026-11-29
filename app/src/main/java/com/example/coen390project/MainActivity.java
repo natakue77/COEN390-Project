@@ -26,6 +26,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import com.google.firebase.auth.FirebaseAuth;
 
+
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -64,7 +65,11 @@ public class MainActivity extends AppCompatActivity
     // =================================================
     // DASHBOARD AND NAVIGATION
     // =================================================
-
+    private static final String ACTIVE_WORKOUT_PREFS = "ActiveWorkout";
+    private static final String KEY_CUSTOM_ACTIVE = "customWorkoutActive";
+    private static final String KEY_CUSTOM_NAME = "customWorkoutName";
+    private static final String KEY_CUSTOM_EXERCISES = "customWorkoutExercises";
+    private static final String KEY_CUSTOM_SESSION_ID = "customWorkoutSessionId";
     private DrawerLayout drawerLayout;
     private LinearLayout dashboardContainer;
 
@@ -112,7 +117,6 @@ public class MainActivity extends AppCompatActivity
 
     private final Runnable heartRateTimeout = () -> {
         currentHeartRate = 0;
-        updateHeartRateDisplay();
     };
 
     private SensorProcess sensorProcess = SensorProcess.getInstance();
@@ -190,11 +194,7 @@ public class MainActivity extends AppCompatActivity
     private static final int UPCOMING_WIDTH = 32;
     private static final int UPCOMING_HEIGHT = 32;
 
-    private static final int HEART_WIDTH = 32;
-    private static final int HEART_HEIGHT = 32;
-
     private static final int WEEKLY_PLACEMENT = Gravity.CENTER;
-    private static final int PROGRESS_PLACEMENT = Gravity.CENTER;
 
     private static final int UPCOMING_PLACEMENT =
             Gravity.START | Gravity.CENTER_VERTICAL;
@@ -268,7 +268,7 @@ public class MainActivity extends AppCompatActivity
         weightPreferences = getSharedPreferences(
                 "DashboardExerciseWeights", MODE_PRIVATE
         );
-
+        receiveCustomWorkout(getIntent());
         completedWorkoutsRef = FirebaseDatabase.getInstance()
                 .getReference("completedWorkouts");
 
@@ -285,7 +285,128 @@ public class MainActivity extends AppCompatActivity
             connectToTracker();
         }
     }
+    private void receiveCustomWorkout(Intent intent) {
+        if (intent == null) return;
 
+        boolean startCustom = intent.getBooleanExtra(
+                "START_CUSTOM_WORKOUT", false
+        );
+
+        if (!startCustom) return;
+
+        String name = intent.getStringExtra("CUSTOM_WORKOUT_NAME");
+
+        ArrayList<String> exercises =
+                intent.getStringArrayListExtra("CUSTOM_WORKOUT_EXERCISES");
+
+        if (name == null || exercises == null || exercises.isEmpty()) {
+            Toast.makeText(
+                    this,
+                    "Could not load this workout.",
+                    Toast.LENGTH_SHORT
+            ).show();
+            return;
+        }
+
+        String sessionId = "custom_"
+                + name.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]", "_")
+                + "_" + System.currentTimeMillis();
+
+        getSharedPreferences(ACTIVE_WORKOUT_PREFS, MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_CUSTOM_ACTIVE, true)
+                .putString(KEY_CUSTOM_NAME, name)
+                .putString(KEY_CUSTOM_SESSION_ID, sessionId)
+                .putString(
+                        KEY_CUSTOM_EXERCISES,
+                        new JSONArray(exercises).toString()
+                )
+                .apply();
+    }
+
+    private boolean loadActiveCustomWorkout() {
+        SharedPreferences preferences = getSharedPreferences(
+                ACTIVE_WORKOUT_PREFS,
+                MODE_PRIVATE
+        );
+
+        if (!preferences.getBoolean(KEY_CUSTOM_ACTIVE, false)) {
+            return false;
+        }
+
+        String workoutName = preferences.getString(KEY_CUSTOM_NAME, "");
+
+        String exercisesJson = preferences.getString(
+                KEY_CUSTOM_EXERCISES, "[]"
+        );
+
+        String sessionKey = preferences.getString(
+                KEY_CUSTOM_SESSION_ID, ""
+        );
+
+        if (sessionKey.isEmpty()) {
+            sessionKey = "custom_"
+                    + workoutName.toLowerCase(Locale.ROOT)
+                    .replaceAll("[^a-z0-9]", "_");
+        }
+
+        try {
+            JSONArray exercises = new JSONArray(exercisesJson);
+
+            if (exercises.length() == 0) {
+                preferences.edit()
+                        .putBoolean(KEY_CUSTOM_ACTIVE, false)
+                        .apply();
+
+                return false;
+            }
+
+            String today = formatDate(System.currentTimeMillis());
+
+            for (int i = 0; i < exercises.length(); i++) {
+                String exercise = exercises.optString(i, "").trim();
+
+                if (exercise.isEmpty()) continue;
+
+                todayExerciseEntries.add(new ExerciseEntry(
+                        exercise,
+                        sessionKey,
+                        today,
+                        "",
+                        i,
+                        exercises.length()
+                ));
+            }
+
+            currentExercise = findNextUncompletedExercise(-1);
+
+            // If the custom workout is already completed,
+            // deactivate it and allow the routine to load.
+            if (currentExercise == -1) {
+                todayExerciseEntries.clear();
+
+                preferences.edit()
+                        .putBoolean(KEY_CUSTOM_ACTIVE, false)
+                        .apply();
+
+                return false;
+            }
+
+            return !todayExerciseEntries.isEmpty();
+
+        } catch (Exception e) {
+            e.printStackTrace();
+
+            preferences.edit()
+                    .putBoolean(KEY_CUSTOM_ACTIVE, false)
+                    .apply();
+
+            todayExerciseEntries.clear();
+
+            return false;
+        }
+    }
     // =================================================
     // TOOLBAR AND NAVIGATION
     // =================================================
@@ -386,7 +507,6 @@ public class MainActivity extends AppCompatActivity
         addWorkoutWidget();
         addWeeklyAndUpcomingRow();
         addProgressWidget();
-        addHeartRateWidget();
     }
 
     private void addWelcomeHeader() {
@@ -409,9 +529,17 @@ public class MainActivity extends AppCompatActivity
     // TODAY'S ROUTINE EXERCISES
     // =================================================
 
+
     private void loadTodayExercises() {
         todayExerciseEntries.clear();
 
+        // Custom workouts always have priority.
+        if (loadActiveCustomWorkout()) {
+            currentExercise = findNextUncompletedExercise(-1);
+            return;
+        }
+
+        // If there is no active custom workout, load today's routine.
         String today = formatDate(System.currentTimeMillis());
 
         JSONArray sessions =
@@ -462,6 +590,17 @@ public class MainActivity extends AppCompatActivity
         currentExercise = findNextUncompletedExercise(-1);
     }
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+
+        receiveCustomWorkout(intent);
+
+        if (dashboardContainer != null) {
+            buildDashboard();
+        }
+    }
     private String exercisePreferenceKey(
             String type, ExerciseEntry entry) {
 
@@ -791,6 +930,9 @@ public class MainActivity extends AppCompatActivity
 
         if (isExerciseCompleted(entry)) return;
 
+        boolean isCustomWorkout =
+                entry.sessionKey.startsWith("custom_");
+
         weightPreferences.edit()
                 .putBoolean(exercisePreferenceKey("done", entry), true)
                 .apply();
@@ -808,6 +950,27 @@ public class MainActivity extends AppCompatActivity
 
         if (sessionComplete) {
             saveCompletedWorkout(entry.sessionKey);
+        }
+
+        // If the custom workout is finished, deactivate it
+        // and reload the scheduled My Routine workouts.
+        if (isCustomWorkout && sessionComplete) {
+
+            getSharedPreferences(ACTIVE_WORKOUT_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_CUSTOM_ACTIVE, false)
+                    .apply();
+
+            loadTodayExercises();
+            updateWorkoutDisplay();
+
+            Toast.makeText(
+                    this,
+                    "Custom workout completed! Your routine is back.",
+                    Toast.LENGTH_LONG
+            ).show();
+
+            return;
         }
 
         currentExercise =
@@ -2374,92 +2537,6 @@ public class MainActivity extends AppCompatActivity
     }
 
     // =================================================
-    // HEART RATE
-    // =================================================
-
-    private void addHeartRateWidget() {
-        LinearLayout card = createCard();
-
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(0, dp(5), 0, dp(10));
-
-        TextView title = createText(
-                "Heart Rate Monitor", 16, WHITE, true
-        );
-
-        top.addView(title, new LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1
-        ));
-
-        heartRateStatus = createText(
-                "WAITING", 10, MUTED, true
-        );
-
-        top.addView(heartRateStatus);
-
-        card.addView(top);
-
-        LinearLayout heartRateRow = new LinearLayout(this);
-        heartRateRow.setOrientation(LinearLayout.HORIZONTAL);
-        heartRateRow.setGravity(Gravity.CENTER);
-        heartRateRow.setPadding(0, dp(8), 0, dp(8));
-
-        ImageView heartImage = new ImageView(this);
-
-        heartImage.setImageResource(R.drawable.img_heart_rate);
-
-        LinearLayout.LayoutParams heartParams =
-                new LinearLayout.LayoutParams(
-                        dp(HEART_WIDTH),
-                        dp(HEART_HEIGHT)
-                );
-
-        heartParams.setMargins(0, 0, dp(10), 0);
-
-        heartImage.setLayoutParams(heartParams);
-        heartImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        heartImage.setContentDescription("Heart rate icon");
-
-        heartRateRow.addView(heartImage);
-
-        heartRateText = createText(
-                currentHeartRate > 0
-                        ? currentHeartRate + " BPM"
-                        : "-- BPM",
-                29, Color.rgb(240, 107, 120), true
-        );
-
-        heartRateText.setGravity(Gravity.CENTER_VERTICAL);
-
-        heartRateRow.addView(heartRateText);
-        card.addView(heartRateRow);
-
-        heartRateDescription = createText(
-                "Waiting for heart rate measurements.",
-                12,
-                MUTED,
-                false
-        );
-
-        heartRateDescription.setGravity(Gravity.CENTER);
-        heartRateDescription.setPadding(0, dp(8), 0, 0);
-
-        card.addView(heartRateDescription);
-
-        card.setOnClickListener(
-                v -> openActivity(HeartRateActivity.class)
-        );
-
-        dashboardContainer.addView(card);
-        updateHeartRateDisplay();
-    }
-
-
-    // =================================================
     // DESIGN HELPERS
     // =================================================
 
@@ -2699,31 +2776,9 @@ public class MainActivity extends AppCompatActivity
             heartRateHandler.postDelayed(heartRateTimeout, 5000);
         }
 
-        updateHeartRateDisplay();
     }
 
-    private void updateHeartRateDisplay() {
-        HeartRateData.setHeartRate(currentHeartRate);
-        if (heartRateText == null
-                || heartRateStatus == null
-                || heartRateDescription == null) {
-            return;
-        }
 
-        if (currentHeartRate > 0) {
-            heartRateText.setText(currentHeartRate + " BPM");
-            heartRateStatus.setText("LIVE");
-            heartRateDescription.setText(
-                    "Live heart rate from your tracker"
-            );
-        } else {
-            heartRateText.setText("-- BPM");
-            heartRateStatus.setText("WAITING");
-            heartRateDescription.setText(
-                    "Waiting for heart rate measurements."
-            );
-        }
-    }
 @Override
 public void onStatus(String message) {
     android.util.Log.d("BarbellBLE", message);
@@ -2731,7 +2786,6 @@ public void onStatus(String message) {
     if ("Disconnected".equals(message)) {
         heartRateHandler.removeCallbacks(heartRateTimeout);
         currentHeartRate = 0;
-        updateHeartRateDisplay();
     }
 }
 

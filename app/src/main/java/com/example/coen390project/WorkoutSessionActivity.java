@@ -1,19 +1,24 @@
+
 package com.example.coen390project;
 
 import android.os.Bundle;
-
-import androidx.activity.EdgeToEdge;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
-import android.widget.TextView;
-import android.view.View;
-import android.widget.Button;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
+import android.widget.Button;
+import android.widget.TextView;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.Toolbar;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+
 import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.DatabaseReference;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Date;
@@ -21,28 +26,87 @@ import java.util.Locale;
 import java.text.SimpleDateFormat;
 
 public class WorkoutSessionActivity extends AppCompatActivity {
+
     private Handler repHandler;
     private Runnable repUpdater;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        EdgeToEdge.enable(this);
+
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+
         setContentView(R.layout.activity_workout_session);
 
-        Button backButton = findViewById(R.id.backButton);
+        // Toolbar
+        Toolbar toolbar = findViewById(R.id.exerciseToolbar);
 
+        setSupportActionBar(toolbar);
 
-        backButton.setOnClickListener(v -> {
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+            getSupportActionBar().setHomeButtonEnabled(true);
+            getSupportActionBar().setTitle("Learn Movement");
+        }
+
+        toolbar.setNavigationIcon(
+                androidx.appcompat.R.drawable.abc_ic_ab_back_material
+        );
+
+        toolbar.setNavigationOnClickListener(v -> {
             SensorProcess.getInstance().stopWorkout();
             SensorProcess.getInstance().cancelLearning();
             finish();
         });
 
+        // Status bar spacing
+        ViewCompat.setOnApplyWindowInsetsListener(
+                toolbar,
+                (view, windowInsets) -> {
 
+                    Insets insets = windowInsets.getInsets(
+                            WindowInsetsCompat.Type.statusBars()
+                    );
 
-        TextView exerciseNameText = findViewById(R.id.exerciseNameText);
+                    view.setPadding(
+                            view.getPaddingLeft(),
+                            insets.top,
+                            view.getPaddingRight(),
+                            view.getPaddingBottom()
+                    );
 
-        String exerciseName = getIntent().getStringExtra("EXERCISE_NAME");
+                    return windowInsets;
+                }
+        );
+
+        // Bottom navigation bar spacing
+        View content = findViewById(R.id.sessionContent);
+
+        ViewCompat.setOnApplyWindowInsetsListener(
+                content,
+                (view, windowInsets) -> {
+
+                    Insets insets = windowInsets.getInsets(
+                            WindowInsetsCompat.Type.navigationBars()
+                    );
+
+                    view.setPadding(
+                            dp(24),
+                            dp(24),
+                            dp(24),
+                            dp(24) + insets.bottom
+                    );
+
+                    return windowInsets;
+                }
+        );
+
+        // Exercise name
+        TextView exerciseNameText =
+                findViewById(R.id.exerciseNameText);
+
+        String exerciseName =
+                getIntent().getStringExtra("EXERCISE_NAME");
 
         if (exerciseName == null || exerciseName.isEmpty()) {
             exerciseName = "Exercise";
@@ -55,20 +119,43 @@ public class WorkoutSessionActivity extends AppCompatActivity {
         boolean alreadyLearned =
                 sensorProcess.loadExercise(this, exerciseName);
 
-        Button learnButton = findViewById(R.id.learnMovementButton);
-        Button finishLearningButton = findViewById(R.id.finishLearningButton);
-        Button startButton = findViewById(R.id.startWorkoutButton);
-        Button finishButton = findViewById(R.id.finishWorkoutButton);
+        // Buttons
+        Button learnButton =
+                findViewById(R.id.learnMovementButton);
 
-        TextView statusText = findViewById(R.id.workoutStatusText);
+        Button finishLearningButton =
+                findViewById(R.id.finishLearningButton);
 
+        Button startButton =
+                findViewById(R.id.startWorkoutButton);
+
+        Button finishButton =
+                findViewById(R.id.finishWorkoutButton);
+
+        styleButton(learnButton);
+        styleButton(finishLearningButton);
+        styleButton(startButton);
+        styleButton(finishButton);
+
+        TextView statusText =
+                findViewById(R.id.workoutStatusText);
+
+        TextView repCountText =
+                findViewById(R.id.repCountText);
+
+        // Initial state
         if (alreadyLearned) {
+
             statusText.setText("Movement already learned");
+
             learnButton.setVisibility(View.GONE);
             finishLearningButton.setVisibility(View.GONE);
             startButton.setVisibility(View.VISIBLE);
+
         } else {
+
             statusText.setText("Learn this movement first");
+
             learnButton.setVisibility(View.VISIBLE);
             finishLearningButton.setVisibility(View.GONE);
             startButton.setVisibility(View.GONE);
@@ -76,41 +163,55 @@ public class WorkoutSessionActivity extends AppCompatActivity {
 
         finishButton.setVisibility(View.GONE);
 
+        // Start learning
         learnButton.setOnClickListener(v -> {
+
             sensorProcess.startLearning();
 
-            statusText.setText("Learning... Perform one repetition");
+            statusText.setText(
+                    "Learning... Perform one repetition"
+            );
 
             learnButton.setVisibility(View.GONE);
             finishLearningButton.setVisibility(View.VISIBLE);
         });
 
+        // Finish learning
         finishLearningButton.setOnClickListener(v -> {
 
             sensorProcess.stopLearning();
 
             boolean saved = sensorProcess.saveExercise(
-                    this, exerciseNameText.getText().toString());
+                    this,
+                    exerciseNameText.getText().toString()
+            );
 
             if (saved) {
-                statusText.setText("Movement learned successfully!");
+
+                statusText.setText(
+                        "Movement learned successfully!"
+                );
 
                 finishLearningButton.setVisibility(View.GONE);
                 startButton.setVisibility(View.VISIBLE);
 
             } else {
-                statusText.setText("Learning failed. Please try again.");
+
+                statusText.setText(
+                        "Learning failed. Please try again."
+                );
 
                 finishLearningButton.setVisibility(View.GONE);
                 learnButton.setVisibility(View.VISIBLE);
             }
         });
 
-        TextView repCountText = findViewById(R.id.repCountText);
+        // Start workout
         startButton.setOnClickListener(v -> {
-            sensorProcess.startWorkout();
-            repCountText.setText("0 Reps");
 
+            sensorProcess.startWorkout();
+
+            repCountText.setText("0 Reps");
 
             statusText.setText("Workout in progress...");
 
@@ -120,19 +221,24 @@ public class WorkoutSessionActivity extends AppCompatActivity {
             finishButton.setVisibility(View.VISIBLE);
         });
 
-
+        // Finish workout
         finishButton.setOnClickListener(v -> {
+
             sensorProcess.stopWorkout();
 
             int totalReps = sensorProcess.getRepCount();
 
             if (totalReps == 0) {
-                statusText.setText("No repetitions recorded. Workout not saved.");
+
+                statusText.setText(
+                        "No repetitions recorded. Workout not saved."
+                );
+
                 finishButton.setVisibility(View.GONE);
                 startButton.setVisibility(View.VISIBLE);
+
                 return;
             }
-
 
             boolean saved = WorkoutHistoryStorage.saveWorkout(
                     this,
@@ -141,28 +247,58 @@ public class WorkoutSessionActivity extends AppCompatActivity {
             );
 
             if (saved) {
-                statusText.setText("Workout completed and saved!");
-            } else {
-                statusText.setText("Workout completed, but saving failed.");
-            }
-            if (saved) {
-                String sessionId = "auto_" + System.currentTimeMillis();
 
-                Map<String, Object> workoutData = new HashMap<>();
+                statusText.setText(
+                        "Workout completed and saved!"
+                );
+
+            } else {
+
+                statusText.setText(
+                        "Workout completed, but saving failed."
+                );
+            }
+
+            if (saved) {
+
+                String sessionId =
+                        "auto_" + System.currentTimeMillis();
+
+                Map<String, Object> workoutData =
+                        new HashMap<>();
+
                 workoutData.put("sessionId", sessionId);
-                workoutData.put("date", new SimpleDateFormat(
-                        "yyyy-MM-dd", Locale.US).format(new Date()));
-                workoutData.put("completionTime", System.currentTimeMillis());
+
+                workoutData.put(
+                        "date",
+                        new SimpleDateFormat(
+                                "yyyy-MM-dd",
+                                Locale.US
+                        ).format(new Date())
+                );
+
+                workoutData.put(
+                        "completionTime",
+                        System.currentTimeMillis()
+                );
+
                 workoutData.put("completed", true);
 
-                Map<String, Object> exerciseData = new HashMap<>();
-                exerciseData.put("name", exerciseNameText.getText().toString());
+                Map<String, Object> exerciseData =
+                        new HashMap<>();
+
+                exerciseData.put(
+                        "name",
+                        exerciseNameText.getText().toString()
+                );
+
                 exerciseData.put("reps", totalReps);
                 exerciseData.put("sets", 1);
                 exerciseData.put("completed", true);
 
                 java.util.ArrayList<Map<String, Object>> exercises =
                         new java.util.ArrayList<>();
+
                 exercises.add(exerciseData);
 
                 workoutData.put("exercises", exercises);
@@ -185,40 +321,65 @@ public class WorkoutSessionActivity extends AppCompatActivity {
             startButton.setVisibility(View.VISIBLE);
         });
 
-
+        // Live repetition counter
         repHandler = new Handler(Looper.getMainLooper());
 
         repUpdater = new Runnable() {
+
             @Override
             public void run() {
-                repCountText.setText(sensorProcess.getRepCount() + " Reps");
+
+                repCountText.setText(
+                        sensorProcess.getRepCount() + " Reps"
+                );
+
                 repHandler.postDelayed(this, 200);
             }
         };
 
         repHandler.post(repUpdater);
+    }
 
+    private void styleButton(Button button) {
 
+        GradientDrawable background = new GradientDrawable();
 
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.exerciseNameText), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
-            return insets;
-        });
+        background.setColor(Color.rgb(57, 63, 75));
+        background.setCornerRadius(dp(14));
+
+        button.setBackground(background);
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(15);
+        button.setAllCaps(false);
+        button.setTypeface(null, android.graphics.Typeface.BOLD);
+        button.setElevation(0);
+
+        button.setPadding(
+                dp(16),
+                dp(10),
+                dp(16),
+                dp(10)
+        );
+    }
+
+    private int dp(int value) {
+
+        return (int) (
+                value * getResources()
+                        .getDisplayMetrics().density + 0.5f
+        );
     }
 
     @Override
     protected void onDestroy() {
+
         if (repHandler != null && repUpdater != null) {
             repHandler.removeCallbacks(repUpdater);
         }
 
         SensorProcess.getInstance().stopWorkout();
-
         SensorProcess.getInstance().cancelLearning();
-
 
         super.onDestroy();
     }
-
 }
