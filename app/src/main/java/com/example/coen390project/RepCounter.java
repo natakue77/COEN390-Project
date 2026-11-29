@@ -88,6 +88,7 @@ public class RepCounter {
 
     /** Feed incoming samples when not learning. Returns true once a valid rep ends. */
     public boolean update(BLEManager.SensorSample sample) {
+        //android.util.Log.d("BarbellBLE", "RepCounter.update() called");
         if (!isReady() || sample == null) return false;
         long now = sample.timestampUs & 0xFFFFFFFFL;
         if (previousTime != -1 && elapsed(now, previousTime) < SAMPLE_INTERVAL_US) return false;
@@ -99,9 +100,9 @@ public class RepCounter {
             baselineSet = true;
         }
         double accelChange = Math.sqrt(
-                sq(v[0]) +
-                        sq(v[1]) +
-                        sq(v[2])
+                sq(v[0] - baseline[0]) +
+                        sq(v[1] - baseline[1]) +
+                        sq(v[2] - baseline[2])
         );
         double gyroChange = Math.sqrt(sq(v[3]) + sq(v[4]) + sq(v[5]));
         boolean active = accelChange > ACCEL_TRIGGER_G || gyroChange > GYRO_TRIGGER;
