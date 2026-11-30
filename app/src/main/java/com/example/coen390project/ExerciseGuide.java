@@ -14,6 +14,8 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.ImageView;
+import android.view.View;
 
 public class ExerciseGuide {
 
@@ -56,8 +58,27 @@ public class ExerciseGuide {
 
         content.addView(illustrationTitle);
 
-        MovementIllustration illustration =
-                new MovementIllustration(context, exerciseName);
+        String imageName = "img_" + exerciseName.trim()
+                .toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "_");
+
+        int imageResId = context.getResources().getIdentifier(
+                imageName,
+                "drawable",
+                context.getPackageName()
+        );
+
+        View illustration;
+
+        if (imageResId != 0) {
+            ImageView image = new ImageView(context);
+            image.setImageResource(imageResId);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            image.setContentDescription(exerciseName);
+            illustration = image;
+        } else {
+            illustration = new MovementIllustration(context, exerciseName);
+        }
 
         LinearLayout.LayoutParams illustrationParams =
                 new LinearLayout.LayoutParams(
