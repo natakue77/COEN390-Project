@@ -1,4 +1,3 @@
-
 package com.example.coen390project;
 
 import android.Manifest;
@@ -25,6 +24,8 @@ import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import android.util.Log;
 
 
 import androidx.activity.OnBackPressedCallback;
@@ -146,6 +147,46 @@ public class MainActivity extends AppCompatActivity
     // DATA CLASSES
     // =================================================
 
+    // Routine exercise being tracked with the sensor (set just before opening
+    // WorkoutSessionActivity, read when it returns the counted reps).
+    private String pendingRepsKey;
+    private String pendingSetsKey;
+
+    private final ActivityResultLauncher<Intent> trackSetLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.StartActivityForResult(),
+                    result -> {
+                        if (result.getResultCode() != RESULT_OK
+                                || result.getData() == null
+                                || pendingRepsKey == null) {
+                            return;
+                        }
+
+                        int reps = result.getData()
+                                .getIntExtra("TRACKED_REPS", 0);
+
+                        if (reps > 0) {
+                            int sets = weightPreferences.getInt(
+                                    pendingSetsKey, 0) + 1;
+
+                            weightPreferences.edit()
+                                    .putInt(pendingRepsKey, reps)
+                                    .putInt(pendingSetsKey, sets)
+                                    .apply();
+
+                            updateWorkoutDisplay();
+
+                            Toast.makeText(
+                                    this,
+                                    reps + " reps recorded (set " + sets + ")",
+                                    Toast.LENGTH_SHORT
+                            ).show();
+                        }
+
+                        pendingRepsKey = null;
+                        pendingSetsKey = null;
+                    });
+
     private static class ExerciseEntry {
         String name;
         String sessionKey;
@@ -222,7 +263,8 @@ public class MainActivity extends AppCompatActivity
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // Check whether the user is authenticated.
-        if (FirebaseAuth.getInstance().getCurrentUser() == null) {
+        FirebaseUser firebaseUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (firebaseUser == null) {
 
             Intent intent = new Intent(
                     MainActivity.this,
@@ -270,7 +312,11 @@ public class MainActivity extends AppCompatActivity
         );
         receiveCustomWorkout(getIntent());
         completedWorkoutsRef = FirebaseDatabase.getInstance()
-                .getReference("completedWorkouts");
+                .getReference("users")
+                .child(firebaseUser.getUid())
+                .child("completedWorkouts");
+        Log.d("WorkoutSave", "Dashboard database: " + completedWorkoutsRef.getRoot());
+        Log.d("WorkoutSave", "Dashboard history path: " + completedWorkoutsRef);
 
         dashboardContainer = findViewById(R.id.dashboardContainer);
 
@@ -1000,13 +1046,20 @@ public class MainActivity extends AppCompatActivity
     // =================================================
 
     private void saveCompletedWorkout(String sessionKey) {
-        if (weightPreferences.getBoolean(
-                "uploaded_" + sessionKey, false)) {
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null || !user.getUid().equals(completedWorkoutsRef.getParent().getKey())) {
+            Log.e("WorkoutSave", "Dashboard save cancelled: authenticated user changed or missing");
+            Toast.makeText(this, "Please sign in again.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String uploadKey = "uploaded_" + user.getUid() + "_" + sessionKey;
+        if (weightPreferences.getBoolean(uploadKey, false)) {
             return;
         }
 
         Map<String, Object> workoutData = new HashMap<>();
         workoutData.put("sessionId", sessionKey);
+        workoutData.put("userId", user.getUid());
         workoutData.put("date", formatDate(System.currentTimeMillis()));
         workoutData.put("completionTime", System.currentTimeMillis());
         workoutData.put("completed", true);
@@ -1042,10 +1095,14 @@ public class MainActivity extends AppCompatActivity
 
         workoutData.put("exercises", exercises);
 
-        completedWorkoutsRef.child(sessionKey).setValue(workoutData)
+        DatabaseReference workoutRef = completedWorkoutsRef.child(sessionKey);
+        Log.d("WorkoutSave", "AUTH UID: " + user.getUid());
+        Log.d("WorkoutSave", "DATABASE URL: " + workoutRef.getRoot());
+        Log.d("WorkoutSave", "WRITE PATH: " + workoutRef);
+        workoutRef.setValue(workoutData)
                 .addOnSuccessListener(unused -> {
                     weightPreferences.edit()
-                            .putBoolean("uploaded_" + sessionKey, true)
+                            .putBoolean(uploadKey, true)
                             .apply();
 
                     Toast.makeText(
@@ -1054,14 +1111,14 @@ public class MainActivity extends AppCompatActivity
                             Toast.LENGTH_SHORT
                     ).show();
                 })
-                .addOnFailureListener(error ->
-                        Toast.makeText(
-                                MainActivity.this,
-                                "Firebase save failed: "
-                                        + error.getMessage(),
-                                Toast.LENGTH_LONG
-                        ).show()
-                );
+                .addOnFailureListener(error -> {
+                    Log.e("WorkoutSave", "Dashboard Firebase save failed", error);
+                    Toast.makeText(
+                            MainActivity.this,
+                            "Firebase save failed: " + error.getMessage(),
+                            Toast.LENGTH_LONG
+                    ).show();
+                });
     }
 
     // =================================================
@@ -1086,6 +1143,7 @@ public class MainActivity extends AppCompatActivity
                 anchor
         );
 
+        popup.getMenu().add("Track with Sensor");
         popup.getMenu().add("Edit Weight");
         popup.getMenu().add("Edit Reps");
         popup.getMenu().add("Reset Reps");
@@ -1098,7 +1156,10 @@ public class MainActivity extends AppCompatActivity
             ExerciseEntry entry =
                     todayExerciseEntries.get(currentExercise);
 
-            if (selected.equals("Edit Weight")) {
+            if (selected.equals("Track with Sensor")) {
+                trackCurrentExerciseWithSensor(entry);
+
+            } else if (selected.equals("Edit Weight")) {
                 showEditWeightDialog();
 
             } else if (selected.equals("Edit Reps")) {
@@ -1246,6 +1307,26 @@ public class MainActivity extends AppCompatActivity
 
         styleDarkDialog(dialog, input);
         dialog.show();
+    }
+
+    /** Opens the Workout Session screen to count one set of this routine exercise. */
+    private void trackCurrentExerciseWithSensor(ExerciseEntry entry) {
+        if (isExerciseCompleted(entry)) {
+            Toast.makeText(
+                    this,
+                    "This exercise is already completed.",
+                    Toast.LENGTH_SHORT
+            ).show();
+            return;
+        }
+
+        pendingRepsKey = exercisePreferenceKey("reps", entry);
+        pendingSetsKey = exercisePreferenceKey("sets", entry);
+
+        Intent intent = new Intent(this, WorkoutSessionActivity.class);
+        intent.putExtra("EXERCISE_NAME", entry.name);
+        intent.putExtra("ROUTINE_MODE", true);
+        trackSetLauncher.launch(intent);
     }
 
     private void showEditRepsDialog() {
@@ -1848,6 +1929,7 @@ public class MainActivity extends AppCompatActivity
 
                     @Override
                     public void onCancelled(DatabaseError error) {
+                        Log.e("WorkoutSave", "Dashboard history read failed", error.toException());
                         homeProgressGraph.setMessage(
                                 "Could not load progress data."
                         );
@@ -2779,15 +2861,15 @@ public class MainActivity extends AppCompatActivity
     }
 
 
-@Override
-public void onStatus(String message) {
-    android.util.Log.d("BarbellBLE", message);
+    @Override
+    public void onStatus(String message) {
+        android.util.Log.d("BarbellBLE", message);
 
-    if ("Disconnected".equals(message)) {
-        heartRateHandler.removeCallbacks(heartRateTimeout);
-        currentHeartRate = 0;
+        if ("Disconnected".equals(message)) {
+            heartRateHandler.removeCallbacks(heartRateTimeout);
+            currentHeartRate = 0;
+        }
     }
-}
 
     @Override
     public void onError(String message) {
