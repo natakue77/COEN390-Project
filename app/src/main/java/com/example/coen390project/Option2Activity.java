@@ -11,6 +11,7 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -77,6 +78,9 @@ public class Option2Activity extends AppCompatActivity {
     private TextView tvWorkoutGraphTitle;
     private TextView tvGoalGraphTitle;
     private TextView goalDescriptionTextView;
+    private TextView goalPercentageTextView;
+    private TextView goalRemainingTextView;
+    private ProgressBar goalProgressBar;
 
     private Spinner timelineSpinner;
     private Spinner variableSpinner;
@@ -213,6 +217,14 @@ public class Option2Activity extends AppCompatActivity {
 
         goalDescriptionTextView =
                 findViewById(R.id.goalDescriptionTextView);
+        goalPercentageTextView =
+                findViewById(R.id.goalPercentageTextView);
+
+        goalRemainingTextView =
+                findViewById(R.id.goalRemainingTextView);
+
+        goalProgressBar =
+                findViewById(R.id.goalProgressBar);
 
         tvWorkoutGraphTitle = findViewById(R.id.tvWorkoutGraphTitle);
         tvGoalGraphTitle = findViewById(R.id.tvGoalGraphTitle);
@@ -273,6 +285,9 @@ public class Option2Activity extends AppCompatActivity {
 
         // Clear the goal input and description.
         goalEditText.setText("");
+        goalPercentageTextView.setText("Goal Achievement: --%");
+        goalProgressBar.setProgress(0);
+        goalRemainingTextView.setText("Choose a workout and set a goal.");
 
         goalDescriptionTextView.setText(
                 "Choose a workout and set a goal."
@@ -1311,10 +1326,49 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
     // SINGLE-WORKOUT GOAL GRAPH
     // =================================================
+    private void updateGoalAchievement(
+            ArrayList<Float> values, float target, boolean repsGoal) {
 
+        if (target <= 0 || values.isEmpty()) {
+            goalPercentageTextView.setText("Goal Achievement: --%");
+            goalProgressBar.setProgress(0);
+            goalRemainingTextView.setText(
+                    target <= 0 ? "Set a goal first."
+                            : "No workout data available"
+            );
+            return;
+        }
+
+        float current = values.get(values.size() - 1);
+
+        int percentage = Math.round((current / target) * 100);
+
+        goalPercentageTextView.setText(
+                "Goal Achievement: " + percentage + "%"
+        );
+
+        goalProgressBar.setProgress(
+                Math.min(percentage, 100)
+        );
+
+        float remaining = Math.max(target - current, 0);
+
+        if (current >= target) {
+            goalRemainingTextView.setText("Goal achieved!");
+        } else {
+            goalRemainingTextView.setText(
+                    formatNumber(remaining)
+                            + (repsGoal ? " more reps" : " more kg")
+                            + " to reach your goal!"
+            );
+        }
+    }
     private void showGoalGraph(List<CompletedSession> sessions) {
         if (goalSelectedWorkout.isEmpty()) {
             tvGoalGraphTitle.setText("Goal Progress");
+            goalPercentageTextView.setText("Goal Achievement: --%");
+            goalProgressBar.setProgress(0);
+            goalRemainingTextView.setText("Choose a Goal Workout.");
             goalGraph.setMessage(
                     "Choose a Goal Workout to see goal progress."
             );
@@ -1331,8 +1385,9 @@ public class Option2Activity extends AppCompatActivity {
 
         for (CompletedSession session : sessions) {
             for (ExerciseRecord exercise : session.exercises) {
-                if (!exercise.name.equalsIgnoreCase(
-                        goalSelectedWorkout)) {
+                if (exercise.name == null ||
+                        !exercise.name.trim().equalsIgnoreCase(
+                                goalSelectedWorkout.trim())) {
                     continue;
                 }
 
@@ -1353,6 +1408,7 @@ public class Option2Activity extends AppCompatActivity {
             }
         }
 
+        updateGoalAchievement(values, target, repsGoal);
         String unit = repsGoal ? "Reps per Set" : "Weight (kg)";
 
         tvGoalGraphTitle.setText(

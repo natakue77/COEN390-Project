@@ -240,7 +240,7 @@ public class ProgressGraphView extends View {
         paint.setStyle(Paint.Style.FILL);
 
         canvas.drawText(
-                message,
+                message.isEmpty() ? "No workout data available" : message,
                 width / 2f,
                 height / 2f,
                 paint
@@ -256,7 +256,8 @@ public class ProgressGraphView extends View {
             float width,
             float height) {
 
-        if (values.length == 0 || labels.length == 0) {
+        if ((values.length == 0 || labels.length == 0)
+                && !showTarget) {
             drawMessage(canvas, width, height);
             return;
         }
