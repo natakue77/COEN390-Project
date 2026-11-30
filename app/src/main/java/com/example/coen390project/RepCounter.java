@@ -8,7 +8,8 @@ public class RepCounter {
     private static final int CHANNELS = 6;
     private static final int POINTS = 48;
     private static final long SAMPLE_INTERVAL_US = 20_000L; // ~50 Hz
-    private static final long STOP_PAUSE_US = 500_000L;       // brief rest to end a rep
+    private static final long STOP_PAUSE_US = 250_000L;       // brief rest to end a rep (short enough for the pause at the top of a normal set)
+    private static final int SETTLE_FRAMES = 25;              // ~0.5 s held still = new rest position
     private static final float ACCEL_TRIGGER_G = 0.045f;
     private static final float GYRO_TRIGGER = 0.04f;          // 0.04 * 150 = 6 deg/s
     private static final float MAX_DTW_SCORE = 1.10f;
@@ -39,6 +40,11 @@ public class RepCounter {
     private final ArrayList<Frame> preRoll = new ArrayList<>();
     private final float[] baseline = new float[3];
     private boolean baselineSet = false;
+    // Short-term average of the accelerometer, used to tell "holding still" apart from
+    // "moving", independently of the rest baseline (which can be off after the tracker settles at a new tilt).
+    private final float[] recent = new float[3];
+    private boolean recentSet = false;
+    private int calmFrames = 0;
     private boolean moving = false;
     private long quietSince = -1;
     private long previousTime = -1;
@@ -57,6 +63,8 @@ public class RepCounter {
         clearMotion();
         previousTime = -1;
         baselineSet = false;
+        recentSet = false;
+        calmFrames = 0;
     }
 
     /** Save the reference rep. Returns false when the recording is too short or weak. */
@@ -105,6 +113,25 @@ public class RepCounter {
                         sq(v[2] - baseline[2])
         );
         double gyroChange = Math.sqrt(sq(v[3]) + sq(v[4]) + sq(v[5]));
+
+        // FIX: the baseline used to be updated only while "not active", and "active" is measured
+        // against the baseline. If the tracker came to rest at a slightly different tilt after a rep,
+        // the leftover gravity error kept it "active" forever, so the rep never ended and nothing
+        // else was counted. Now, if the tracker is held still for ~0.5 s (accel steady, no rotation),
+        // that position becomes the new baseline, whatever the old one was.
+        if (!recentSet) {
+            System.arraycopy(v, 0, recent, 0, 3);
+            recentSet = true;
+        }
+        double wobble = Math.sqrt(sq(v[0] - recent[0]) + sq(v[1] - recent[1]) + sq(v[2] - recent[2]));
+        for (int c = 0; c < 3; c++) recent[c] += 0.2f * (v[c] - recent[c]);
+        boolean calm = wobble < ACCEL_TRIGGER_G && gyroChange < GYRO_TRIGGER;
+        calmFrames = calm ? calmFrames + 1 : 0;
+        if (calmFrames >= SETTLE_FRAMES) {
+            System.arraycopy(recent, 0, baseline, 0, 3);
+            accelChange = Math.sqrt(sq(v[0] - baseline[0]) + sq(v[1] - baseline[1]) + sq(v[2] - baseline[2]));
+        }
+
         boolean active = accelChange > ACCEL_TRIGGER_G || gyroChange > GYRO_TRIGGER;
 
         peakAccel = Math.max(peakAccel, accelChange);
@@ -137,6 +164,16 @@ public class RepCounter {
             preRoll.clear();
         }
         segment.add(frame);
+
+        // FIX: reps done back to back with no pause never "end", so they were never counted.
+        // When the movement has run much longer than one rep, check whether its start already
+        // matches a whole rep; if so, count it and keep the rest as the start of the next rep.
+        int refFrames = (int) Math.max(10, referenceDurationUs / SAMPLE_INTERVAL_US);
+        if (segment.size() >= refFrames * 1.6 && segment.size() % 5 == 0
+                && countLeadingRep(refFrames)) {
+            return true;
+        }
+
         if (active) quietSince = -1;
         else if (quietSince == -1) quietSince = now;
 
@@ -171,6 +208,34 @@ public class RepCounter {
                         " | Counted: " + counted);
         clearMotion();
         return counted;
+    }
+
+    /** Looks for one full rep at the start of a long movement; counts it and removes its frames. */
+    private boolean countLeadingRep(int refFrames) {
+        float best = Float.POSITIVE_INFINITY;
+        int bestLen = -1;
+        int minLen = (int) (refFrames * 0.6);
+        int maxLen = Math.min(segment.size(), (int) (refFrames * 1.4));
+        for (int len = minLen; len <= maxLen; len += 2) {
+            Profile candidate = profile(segment, 0, len);
+            if (candidate.strength < referenceStrength * 0.25f) continue;
+            float score = dtw(reference, candidate.points);
+            if (score < best) {
+                best = score;
+                bestLen = len;
+            }
+        }
+        if (bestLen > 0 && best <= MAX_DTW_SCORE) {
+            reps++;
+            lastScore = best;
+            android.util.Log.d("BarbellBLE", "Rep finished (no pause) | Samples: " + bestLen
+                    + " | DTW score: " + best + " | Counted: true");
+            segment.subList(0, bestLen).clear();
+            return true;
+        }
+        // No rep at the very start: slide forward a little and try again later.
+        segment.subList(0, Math.min(5, segment.size())).clear();
+        return false;
     }
 
     public float[][] getReference() {
@@ -262,13 +327,21 @@ public class RepCounter {
     private static int[] activeBounds(List<Frame> frames) {
         int baseN = Math.min(8, frames.size());
         float[] base = new float[3];
+        float[] endBase = new float[3];
         for (int i = 0; i < baseN; i++) {
-            for (int c = 0; c < 3; c++) base[c] += frames.get(i).values[c] / baseN;
+            for (int c = 0; c < 3; c++) {
+                base[c] += frames.get(i).values[c] / baseN;
+                endBase[c] += frames.get(frames.size() - 1 - i).values[c] / baseN;
+            }
         }
         int first = -1, last = -1;
         for (int i = 0; i < frames.size(); i++) {
             float[] v = frames.get(i).values;
-            double da = Math.sqrt(sq(v[0] - base[0]) + sq(v[1] - base[1]) + sq(v[2] - base[2]));
+            // FIX: compare with the rest position both before AND after the movement, so a tracker
+            // that settles at a new tilt does not make the resting tail look like part of the rep.
+            double da = Math.min(
+                    Math.sqrt(sq(v[0] - base[0]) + sq(v[1] - base[1]) + sq(v[2] - base[2])),
+                    Math.sqrt(sq(v[0] - endBase[0]) + sq(v[1] - endBase[1]) + sq(v[2] - endBase[2])));
             double dg = Math.sqrt(sq(v[3]) + sq(v[4]) + sq(v[5]));
             if (da > ACCEL_TRIGGER_G || dg > GYRO_TRIGGER) {
                 if (first < 0) first = i;
