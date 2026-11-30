@@ -1,4 +1,3 @@
-
 package com.example.coen390project;
 
 import android.Manifest;
@@ -147,6 +146,46 @@ public class MainActivity extends AppCompatActivity
     // =================================================
     // DATA CLASSES
     // =================================================
+
+    // Routine exercise being tracked with the sensor (set just before opening
+    // WorkoutSessionActivity, read when it returns the counted reps).
+    private String pendingRepsKey;
+    private String pendingSetsKey;
+
+    private final ActivityResultLauncher<Intent> trackSetLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.StartActivityForResult(),
+                    result -> {
+                        if (result.getResultCode() != RESULT_OK
+                                || result.getData() == null
+                                || pendingRepsKey == null) {
+                            return;
+                        }
+
+                        int reps = result.getData()
+                                .getIntExtra("TRACKED_REPS", 0);
+
+                        if (reps > 0) {
+                            int sets = weightPreferences.getInt(
+                                    pendingSetsKey, 0) + 1;
+
+                            weightPreferences.edit()
+                                    .putInt(pendingRepsKey, reps)
+                                    .putInt(pendingSetsKey, sets)
+                                    .apply();
+
+                            updateWorkoutDisplay();
+
+                            Toast.makeText(
+                                    this,
+                                    reps + " reps recorded (set " + sets + ")",
+                                    Toast.LENGTH_SHORT
+                            ).show();
+                        }
+
+                        pendingRepsKey = null;
+                        pendingSetsKey = null;
+                    });
 
     private static class ExerciseEntry {
         String name;
@@ -1104,6 +1143,7 @@ public class MainActivity extends AppCompatActivity
                 anchor
         );
 
+        popup.getMenu().add("Track with Sensor");
         popup.getMenu().add("Edit Weight");
         popup.getMenu().add("Edit Reps");
         popup.getMenu().add("Reset Reps");
@@ -1116,7 +1156,10 @@ public class MainActivity extends AppCompatActivity
             ExerciseEntry entry =
                     todayExerciseEntries.get(currentExercise);
 
-            if (selected.equals("Edit Weight")) {
+            if (selected.equals("Track with Sensor")) {
+                trackCurrentExerciseWithSensor(entry);
+
+            } else if (selected.equals("Edit Weight")) {
                 showEditWeightDialog();
 
             } else if (selected.equals("Edit Reps")) {
@@ -1264,6 +1307,26 @@ public class MainActivity extends AppCompatActivity
 
         styleDarkDialog(dialog, input);
         dialog.show();
+    }
+
+    /** Opens the Workout Session screen to count one set of this routine exercise. */
+    private void trackCurrentExerciseWithSensor(ExerciseEntry entry) {
+        if (isExerciseCompleted(entry)) {
+            Toast.makeText(
+                    this,
+                    "This exercise is already completed.",
+                    Toast.LENGTH_SHORT
+            ).show();
+            return;
+        }
+
+        pendingRepsKey = exercisePreferenceKey("reps", entry);
+        pendingSetsKey = exercisePreferenceKey("sets", entry);
+
+        Intent intent = new Intent(this, WorkoutSessionActivity.class);
+        intent.putExtra("EXERCISE_NAME", entry.name);
+        intent.putExtra("ROUTINE_MODE", true);
+        trackSetLauncher.launch(intent);
     }
 
     private void showEditRepsDialog() {

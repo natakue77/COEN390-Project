@@ -176,6 +176,7 @@ public class SensorProcess {
         android.util.Log.d("BarbellBLE",
                 "Learning samples recorded: " + learningSamples.size());
         boolean success = repCounter.learn(learningSamples);
+        workoutActive = success;
 
         android.util.Log.d("BarbellBLE",
                 success

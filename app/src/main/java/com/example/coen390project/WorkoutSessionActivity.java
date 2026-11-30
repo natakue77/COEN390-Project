@@ -1,6 +1,6 @@
-
 package com.example.coen390project;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -120,6 +120,12 @@ public class WorkoutSessionActivity extends AppCompatActivity {
         }
 
         exerciseNameText.setText(exerciseName);
+
+        // Opened from the Home routine card ("Track with Sensor"): the counted reps
+        // are sent back to Home and recorded on the routine exercise instead of
+        // being saved as a separate workout (avoids duplicates in Progress).
+        final boolean routineMode =
+                getIntent().getBooleanExtra("ROUTINE_MODE", false);
 
         SensorProcess sensorProcess = SensorProcess.getInstance();
 
@@ -244,6 +250,14 @@ public class WorkoutSessionActivity extends AppCompatActivity {
                 finishButton.setVisibility(View.GONE);
                 startButton.setVisibility(View.VISIBLE);
 
+                return;
+            }
+
+            if (routineMode) {
+                Intent result = new Intent();
+                result.putExtra("TRACKED_REPS", totalReps);
+                setResult(RESULT_OK, result);
+                finish();
                 return;
             }
 
