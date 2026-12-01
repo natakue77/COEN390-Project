@@ -692,6 +692,7 @@ public class MainActivity extends AppCompatActivity
     // TODAY'S WORKOUT WIDGET
     // =================================================
 
+
     private void addWorkoutWidget() {
         LinearLayout card = createCard();
         card.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -719,11 +720,22 @@ public class MainActivity extends AppCompatActivity
                 1
         ));
 
+        // Larger three-dot menu touch area.
         Button menuButton = createSmallButton("⋮");
         menuButton.setTextSize(21);
+        menuButton.setGravity(Gravity.CENTER);
+        menuButton.setMinWidth(dp(48));
+        menuButton.setMinimumWidth(dp(48));
+        menuButton.setMinHeight(dp(48));
+        menuButton.setMinimumHeight(dp(48));
+        menuButton.setPadding(0, 0, 0, 0);
         menuButton.setOnClickListener(v -> showWorkoutMenu(menuButton));
 
-        topRow.addView(menuButton);
+        topRow.addView(menuButton, new LinearLayout.LayoutParams(
+                dp(48),
+                dp(48)
+        ));
+
         card.addView(topRow);
 
         LinearLayout playerRow = new LinearLayout(this);
@@ -834,8 +846,61 @@ public class MainActivity extends AppCompatActivity
         card.addView(playerRow);
         dashboardContainer.addView(card);
 
+        // Red Start Set button underneath the workout card.
+        Button startSetButton = new Button(this);
+
+        startSetButton.setText("Start Set");
+        startSetButton.setTextSize(15);
+        startSetButton.setTextColor(Color.WHITE);
+        startSetButton.setAllCaps(false);
+        startSetButton.setTypeface(null, Typeface.BOLD);
+        startSetButton.setGravity(Gravity.CENTER);
+
+        startSetButton.setBackground(
+                makeBackground(Color.rgb(190, 55, 65), 12)
+        );
+
+        LinearLayout.LayoutParams startSetParams =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(50)
+                );
+
+        startSetParams.setMargins(0, dp(-5), 0, dp(14));
+
+        dashboardContainer.addView(
+                startSetButton,
+                startSetParams
+        );
+
+        startSetButton.setOnClickListener(v -> {
+            if (!todayExerciseEntries.isEmpty() && currentExercise == -1) {
+                Toast.makeText(
+                        this,
+                        "All exercises completed for today!",
+                        Toast.LENGTH_SHORT
+                ).show();
+                return;
+            }
+
+            if (todayExerciseEntries.isEmpty() || currentExercise < 0) {
+                Toast.makeText(
+                        this,
+                        "There is no exercise to start yet.",
+                        Toast.LENGTH_SHORT
+                ).show();
+                return;
+            }
+
+            ExerciseEntry entry =
+                    todayExerciseEntries.get(currentExercise);
+
+            trackCurrentExerciseWithSensor(entry);
+        });
+
         updateWorkoutDisplay();
     }
+
 
     private void changeExercise(int direction) {
         if (todayExerciseEntries.isEmpty()
@@ -1125,6 +1190,7 @@ public class MainActivity extends AppCompatActivity
     // WORKOUT MENU AND EDIT DIALOGS
     // =================================================
 
+
     private void showWorkoutMenu(View anchor) {
         if (todayExerciseEntries.isEmpty() || currentExercise < 0) {
             Toast.makeText(
@@ -1143,7 +1209,6 @@ public class MainActivity extends AppCompatActivity
                 anchor
         );
 
-        popup.getMenu().add("Track with Sensor");
         popup.getMenu().add("Edit Weight");
         popup.getMenu().add("Edit Reps");
         popup.getMenu().add("Reset Reps");
@@ -1156,10 +1221,7 @@ public class MainActivity extends AppCompatActivity
             ExerciseEntry entry =
                     todayExerciseEntries.get(currentExercise);
 
-            if (selected.equals("Track with Sensor")) {
-                trackCurrentExerciseWithSensor(entry);
-
-            } else if (selected.equals("Edit Weight")) {
+            if (selected.equals("Edit Weight")) {
                 showEditWeightDialog();
 
             } else if (selected.equals("Edit Reps")) {
@@ -1213,6 +1275,7 @@ public class MainActivity extends AppCompatActivity
 
         popup.show();
     }
+
 
     private void showEditWeightDialog() {
         if (currentExercise < 0

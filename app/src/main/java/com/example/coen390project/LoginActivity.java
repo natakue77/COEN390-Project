@@ -57,7 +57,7 @@ public class LoginActivity extends AppCompatActivity {
         root.setBackgroundColor(BACKGROUND);
 
         TextView logo = new TextView(this);
-        logo.setText("REP TRACKER");
+        logo.setText("T-Rep");
         logo.setTextColor(WHITE);
         logo.setTextSize(29);
         logo.setTypeface(null, Typeface.BOLD);
