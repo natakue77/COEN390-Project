@@ -1,6 +1,6 @@
-
 package com.example.coen390project;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,6 +9,7 @@ import android.widget.Button;
 import android.widget.TextView;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.util.Log;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
@@ -17,6 +18,9 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 
 import java.util.HashMap;
@@ -24,8 +28,11 @@ import java.util.Map;
 import java.util.Date;
 import java.util.Locale;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 
 public class WorkoutSessionActivity extends AppCompatActivity {
+
+    private static final String TAG = "WorkoutSave";
 
     private Handler repHandler;
     private Runnable repUpdater;
@@ -113,6 +120,12 @@ public class WorkoutSessionActivity extends AppCompatActivity {
         }
 
         exerciseNameText.setText(exerciseName);
+
+        // Opened from the Home routine card ("Track with Sensor"): the counted reps
+        // are sent back to Home and recorded on the routine exercise instead of
+        // being saved as a separate workout (avoids duplicates in Progress).
+        final boolean routineMode =
+                getIntent().getBooleanExtra("ROUTINE_MODE", false);
 
         SensorProcess sensorProcess = SensorProcess.getInstance();
 
@@ -240,34 +253,58 @@ public class WorkoutSessionActivity extends AppCompatActivity {
                 return;
             }
 
-            boolean saved = WorkoutHistoryStorage.saveWorkout(
+            if (routineMode) {
+                Intent result = new Intent();
+                result.putExtra("TRACKED_REPS", totalReps);
+                setResult(RESULT_OK, result);
+                finish();
+                return;
+            }
+
+            String completedExercise =
+                    exerciseNameText.getText().toString();
+
+            // Save locally
+            boolean localSaved = WorkoutHistoryStorage.saveWorkout(
                     this,
-                    exerciseNameText.getText().toString(),
+                    completedExercise,
                     totalReps
             );
 
-            if (saved) {
-
-                statusText.setText(
-                        "Workout completed and saved!"
-                );
-
+            if (localSaved) {
+                statusText.setText("Workout completed and saved!");
             } else {
-
                 statusText.setText(
-                        "Workout completed, but saving failed."
+                        "Workout completed. Saving to your account..."
                 );
             }
 
-            if (saved) {
+            // Get signed-in Firebase user
+            FirebaseUser firebaseUser =
+                    FirebaseAuth.getInstance().getCurrentUser();
 
+            if (firebaseUser == null) {
+
+                statusText.setText(
+                        "Workout saved locally. Please sign in to save online."
+                );
+
+                Log.w(TAG, "No signed-in Firebase user.");
+
+            } else {
+
+                String uid = firebaseUser.getUid();
+
+                // Unique workout session ID
                 String sessionId =
                         "auto_" + System.currentTimeMillis();
 
+                // Workout information
                 Map<String, Object> workoutData =
                         new HashMap<>();
 
                 workoutData.put("sessionId", sessionId);
+                workoutData.put("userId", uid);
 
                 workoutData.put(
                         "date",
@@ -284,35 +321,59 @@ public class WorkoutSessionActivity extends AppCompatActivity {
 
                 workoutData.put("completed", true);
 
+                // Exercise information
                 Map<String, Object> exerciseData =
                         new HashMap<>();
 
-                exerciseData.put(
-                        "name",
-                        exerciseNameText.getText().toString()
-                );
-
+                exerciseData.put("name", completedExercise);
                 exerciseData.put("reps", totalReps);
                 exerciseData.put("sets", 1);
                 exerciseData.put("completed", true);
 
-                java.util.ArrayList<Map<String, Object>> exercises =
-                        new java.util.ArrayList<>();
+                ArrayList<Map<String, Object>> exercises =
+                        new ArrayList<>();
 
                 exercises.add(exerciseData);
 
                 workoutData.put("exercises", exercises);
 
-                FirebaseDatabase.getInstance()
-                        .getReference("completedWorkouts")
-                        .child(sessionId)
-                        .setValue(workoutData)
-                        .addOnFailureListener(error ->
-                                android.util.Log.e(
-                                        "WorkoutSave",
-                                        "Firebase save failed",
-                                        error
-                                ));
+                // Correct Firebase location:
+                // users / UID / completedWorkouts / sessionId
+                DatabaseReference workoutRef =
+                        FirebaseDatabase.getInstance()
+                                .getReference("users")
+                                .child(uid)
+                                .child("completedWorkouts")
+                                .child(sessionId);
+
+                Log.d(TAG, "Firebase UID: " + uid);
+                Log.d(TAG, "Firebase path: " + workoutRef);
+
+                // Upload workout
+                workoutRef.setValue(workoutData)
+                        .addOnSuccessListener(unused -> {
+
+                            statusText.setText(
+                                    "Workout saved to your account!"
+                            );
+
+                            Log.d(
+                                    TAG,
+                                    "Workout successfully saved: " + sessionId
+                            );
+                        })
+                        .addOnFailureListener(error -> {
+
+                            statusText.setText(
+                                    "Workout saved locally, but cloud saving failed."
+                            );
+
+                            Log.e(
+                                    TAG,
+                                    "Firebase workout save failed",
+                                    error
+                            );
+                        });
             }
 
             repCountText.setText(totalReps + " Reps");

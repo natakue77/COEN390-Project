@@ -270,6 +270,35 @@
                         android:text="Choose a workout and set a goal."
                         android:textColor="#8F95A1"
                         android:textSize="14sp" />
+                    <TextView
+                        android:id="@+id/goalPercentageTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="Goal Achievement: --%"
+                        android:textColor="#EF5350"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <ProgressBar
+                        android:id="@+id/goalProgressBar"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="10dp"
+                        android:layout_marginTop="8dp"
+                        android:max="100"
+                        android:progress="0"
+                        android:progressTint="#EF5350"
+                        android:progressBackgroundTint="#393C42" />
+
+                    <TextView
+                        android:id="@+id/goalRemainingTextView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="No workout data available"
+                        android:textColor="#8F95A1"
+                        android:textSize="14sp" />
 
                 </LinearLayout>
 

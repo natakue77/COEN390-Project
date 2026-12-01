@@ -11,10 +11,12 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
@@ -26,6 +28,8 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 
 import com.google.android.material.navigation.NavigationView;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -77,6 +81,9 @@ public class Option2Activity extends AppCompatActivity {
     private TextView tvWorkoutGraphTitle;
     private TextView tvGoalGraphTitle;
     private TextView goalDescriptionTextView;
+    private TextView goalPercentageTextView;
+    private TextView goalRemainingTextView;
+    private ProgressBar goalProgressBar;
 
     private Spinner timelineSpinner;
     private Spinner variableSpinner;
@@ -91,6 +98,8 @@ public class Option2Activity extends AppCompatActivity {
 
     private SharedPreferences preferences;
     private DatabaseReference completedWorkoutsRef;
+
+    private ValueEventListener completedWorkoutsListener;
 
     private final ArrayList<CompletedSession> completedSessions =
             new ArrayList<>();
@@ -141,10 +150,13 @@ public class Option2Activity extends AppCompatActivity {
         setContentView(R.layout.activity_option2);
 
         View mainContent = findViewById(R.id.mainContent);
+
         int originalTopPadding = mainContent.getPaddingTop();
 
-        ViewCompat.setOnApplyWindowInsetsListener(mainContent,
+        ViewCompat.setOnApplyWindowInsetsListener(
+                mainContent,
                 (view, windowInsets) -> {
+
                     Insets insets = windowInsets.getInsets(
                             WindowInsetsCompat.Type.statusBars()
                                     | WindowInsetsCompat.Type.displayCutout()
@@ -158,7 +170,8 @@ public class Option2Activity extends AppCompatActivity {
                     );
 
                     return windowInsets;
-                });
+                }
+        );
 
         ViewCompat.requestApplyInsets(mainContent);
 
@@ -172,6 +185,7 @@ public class Option2Activity extends AppCompatActivity {
         }
 
         for (int i = 0; i < toolbar.getChildCount(); i++) {
+
             View child = toolbar.getChildAt(i);
 
             if (child instanceof TextView) {
@@ -183,20 +197,32 @@ public class Option2Activity extends AppCompatActivity {
         }
 
         setupDrawer(toolbar);
-        getOnBackPressedDispatcher().addCallback(this,
-                new androidx.activity.OnBackPressedCallback(true) {
+
+        getOnBackPressedDispatcher().addCallback(
+                this,
+                new OnBackPressedCallback(true) {
+
                     @Override
                     public void handleOnBackPressed() {
+
                         if (drawerLayout != null
-                                && drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                            drawerLayout.closeDrawer(GravityCompat.START);
+                                && drawerLayout.isDrawerOpen(
+                                GravityCompat.START
+                        )) {
+
+                            drawerLayout.closeDrawer(
+                                    GravityCompat.START
+                            );
+
                         } else {
+
                             setEnabled(false);
                             getOnBackPressedDispatcher().onBackPressed();
                             setEnabled(true);
                         }
                     }
-                });
+                }
+        );
 
         btnSelectWorkout = findViewById(R.id.btnSelectWorkout);
         btnResetWorkouts = findViewById(R.id.btnResetWorkouts);
@@ -213,18 +239,66 @@ public class Option2Activity extends AppCompatActivity {
 
         goalDescriptionTextView =
                 findViewById(R.id.goalDescriptionTextView);
+        goalPercentageTextView =
+                findViewById(R.id.goalPercentageTextView);
 
-        tvWorkoutGraphTitle = findViewById(R.id.tvWorkoutGraphTitle);
-        tvGoalGraphTitle = findViewById(R.id.tvGoalGraphTitle);
+        goalRemainingTextView =
+                findViewById(R.id.goalRemainingTextView);
+
+        goalProgressBar =
+                findViewById(R.id.goalProgressBar);
+
+        tvWorkoutGraphTitle =
+                findViewById(R.id.tvWorkoutGraphTitle);
+
+        tvGoalGraphTitle =
+                findViewById(R.id.tvGoalGraphTitle);
 
         workoutGraph = findViewById(R.id.workoutGraph);
         goalGraph = findViewById(R.id.goalGraph);
 
-        preferences = getSharedPreferences(PREF_GOALS, MODE_PRIVATE);
+        preferences = getSharedPreferences(
+                PREF_GOALS,
+                MODE_PRIVATE
+        );
+
         loadSavedWorkoutSelections();
 
+        // =============================================
+        // FIREBASE: LOAD THE CURRENT USER'S WORKOUTS
+        // =============================================
+
+        FirebaseUser firebaseUser =
+                FirebaseAuth.getInstance().getCurrentUser();
+
+        if (firebaseUser == null) {
+
+            Toast.makeText(
+                    this,
+                    "Please sign in to view your workout progress.",
+                    Toast.LENGTH_LONG
+            ).show();
+
+            finish();
+            return;
+        }
+
+        String uid = firebaseUser.getUid();
+
         completedWorkoutsRef = FirebaseDatabase.getInstance()
-                .getReference("completedWorkouts");
+                .getReference("users")
+                .child(uid)
+                .child("completedWorkouts");
+
+        android.util.Log.d(
+                "ProgressFirebase",
+                "Current UID: " + uid
+        );
+
+        android.util.Log.d(
+                "ProgressFirebase",
+                "Reading path: " + completedWorkoutsRef
+        );
 
         setupSpinners();
         setupButtons();
@@ -244,24 +318,18 @@ public class Option2Activity extends AppCompatActivity {
         selectedWorkouts.clear();
         goalSelectedWorkout = "";
 
-        // Clear only the Progress selection.
-        // Firebase completed workout history is not changed.
-        // Saved goal values are not deleted.
         preferences.edit()
                 .remove(KEY_SELECTED_WORKOUTS)
                 .remove(KEY_GOAL_WORKOUT)
                 .remove(KEY_HOME_WORKOUT)
                 .apply();
 
-        // Restore the Choose Workout button.
         btnSelectWorkout.setVisibility(View.VISIBLE);
         btnSelectWorkout.setText("Choose a Workout");
 
-        // Hide the selected workout names.
         tvSelectedWorkout.setText("");
         tvSelectedWorkout.setVisibility(View.GONE);
 
-        // Empty the Goal Workout dropdown.
         updatingGoalSpinner = true;
 
         ArrayAdapter<String> emptyAdapter =
@@ -271,14 +339,15 @@ public class Option2Activity extends AppCompatActivity {
 
         updatingGoalSpinner = false;
 
-        // Clear the goal input and description.
         goalEditText.setText("");
+        goalPercentageTextView.setText("Goal Achievement: --%");
+        goalProgressBar.setProgress(0);
+        goalRemainingTextView.setText("Choose a workout and set a goal.");
 
         goalDescriptionTextView.setText(
                 "Choose a workout and set a goal."
         );
 
-        // Clear the graphs.
         workoutGraph.setMessage(
                 "Choose workouts to view your progress."
         );
@@ -299,51 +368,66 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
 
     private void loadSavedWorkoutSelections() {
+
         selectedWorkouts.clear();
 
         String savedJson = preferences.getString(
-                KEY_SELECTED_WORKOUTS, ""
+                KEY_SELECTED_WORKOUTS,
+                ""
         );
 
         if (!savedJson.isEmpty()) {
+
             try {
+
                 JSONArray array = new JSONArray(savedJson);
 
                 for (int i = 0; i < array.length(); i++) {
+
                     String name = array.optString(i, "").trim();
 
                     if (!name.isEmpty()
                             && !selectedWorkouts.contains(name)) {
+
                         selectedWorkouts.add(name);
                     }
                 }
+
             } catch (JSONException ignored) {
+
                 selectedWorkouts.clear();
             }
         }
 
-        // Backwards compatibility with the previous single-workout setup.
         if (selectedWorkouts.isEmpty()) {
+
             String oldWorkout = preferences.getString(
-                    KEY_HOME_WORKOUT, ""
+                    KEY_HOME_WORKOUT,
+                    ""
             );
 
-            if (oldWorkout != null && !oldWorkout.trim().isEmpty()) {
+            if (oldWorkout != null
+                    && !oldWorkout.trim().isEmpty()) {
+
                 selectedWorkouts.add(oldWorkout.trim());
             }
         }
 
         goalSelectedWorkout = preferences.getString(
-                KEY_GOAL_WORKOUT, ""
+                KEY_GOAL_WORKOUT,
+                ""
         );
 
         if (!selectedWorkouts.contains(goalSelectedWorkout)) {
+
             goalSelectedWorkout = selectedWorkouts.isEmpty()
-                    ? "" : selectedWorkouts.get(0);
+                    ? ""
+                    : selectedWorkouts.get(0);
         }
     }
 
     private void saveWorkoutSelections() {
+
         JSONArray array = new JSONArray();
 
         for (String workout : selectedWorkouts) {
@@ -352,19 +436,28 @@ public class Option2Activity extends AppCompatActivity {
 
         SharedPreferences.Editor editor = preferences.edit();
 
-        editor.putString(KEY_SELECTED_WORKOUTS, array.toString());
+        editor.putString(
+                KEY_SELECTED_WORKOUTS,
+                array.toString()
+        );
 
-        // Keep the first selected workout available to the Home dashboard.
         if (!selectedWorkouts.isEmpty()) {
+
             editor.putString(
                     KEY_HOME_WORKOUT,
                     selectedWorkouts.get(0)
             );
+
         } else {
+
             editor.remove(KEY_HOME_WORKOUT);
         }
 
-        editor.putString(KEY_GOAL_WORKOUT, goalSelectedWorkout);
+        editor.putString(
+                KEY_GOAL_WORKOUT,
+                goalSelectedWorkout
+        );
+
         editor.apply();
     }
 
@@ -373,9 +466,12 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
 
     private void updateWorkoutSelectionDisplay() {
+
         if (selectedWorkouts.isEmpty()) {
+
             btnSelectWorkout.setText("Choose a Workout");
             tvSelectedWorkout.setVisibility(View.GONE);
+
             return;
         }
 
@@ -386,6 +482,7 @@ public class Option2Activity extends AppCompatActivity {
         StringBuilder display = new StringBuilder();
 
         for (int i = 0; i < selectedWorkouts.size(); i++) {
+
             if (i > 0) {
                 display.append(", ");
             }
@@ -394,7 +491,10 @@ public class Option2Activity extends AppCompatActivity {
         }
 
         tvSelectedWorkout.setText(display.toString());
-        tvSelectedWorkout.setOnClickListener(v -> openWorkoutSelection());
+
+        tvSelectedWorkout.setOnClickListener(
+                v -> openWorkoutSelection()
+        );
     }
 
     // =================================================
@@ -402,18 +502,22 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
 
     private void setupDrawer(Toolbar toolbar) {
+
         drawerLayout = findViewById(R.id.drawerLayout);
         navigationView = findViewById(R.id.navigationView);
 
-        if (drawerLayout == null || navigationView == null) return;
+        if (drawerLayout == null || navigationView == null) {
+            return;
+        }
 
-        ActionBarDrawerToggle toggle = new ActionBarDrawerToggle(
-                this,
-                drawerLayout,
-                toolbar,
-                R.string.drawer_open,
-                R.string.drawer_close
-        );
+        ActionBarDrawerToggle toggle =
+                new ActionBarDrawerToggle(
+                        this,
+                        drawerLayout,
+                        toolbar,
+                        R.string.drawer_open,
+                        R.string.drawer_close
+                );
 
         drawerLayout.addDrawerListener(toggle);
         toggle.syncState();
@@ -421,9 +525,11 @@ public class Option2Activity extends AppCompatActivity {
         navigationView.setCheckedItem(R.id.nav_progress);
 
         navigationView.setNavigationItemSelectedListener(item -> {
+
             int id = item.getItemId();
 
             if (id == R.id.nav_progress) {
+
                 drawerLayout.closeDrawers();
                 return true;
             }
@@ -431,26 +537,53 @@ public class Option2Activity extends AppCompatActivity {
             Intent intent = null;
 
             if (id == R.id.nav_home) {
-                intent = new Intent(this, MainActivity.class);
+
+                intent = new Intent(
+                        this,
+                        MainActivity.class
+                );
+
             } else if (id == R.id.nav_workouts) {
-                intent = new Intent(this, Option1Activity.class);
+
+                intent = new Intent(
+                        this,
+                        Option1Activity.class
+                );
+
             } else if (id == R.id.nav_routine) {
-                intent = new Intent(this, Option3Activity.class);
+
+                intent = new Intent(
+                        this,
+                        Option3Activity.class
+                );
+
             } else if (id == R.id.nav_tips) {
-                intent = new Intent(this, Option4Activity.class);
+
+                intent = new Intent(
+                        this,
+                        Option4Activity.class
+                );
+
             } else if (id == R.id.nav_settings) {
-                intent = new Intent(this, Option5Activity.class);
+
+                intent = new Intent(
+                        this,
+                        Option5Activity.class
+                );
             }
 
             if (intent != null) {
+
                 intent.addFlags(
                         Intent.FLAG_ACTIVITY_CLEAR_TOP
                                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
                 );
+
                 startActivity(intent);
             }
 
             drawerLayout.closeDrawers();
+
             return true;
         });
     }
@@ -460,25 +593,35 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
 
     private void setupSpinners() {
-        timelineSpinner.setAdapter(createSpinnerAdapter(
-                new ArrayList<>(Arrays.asList(timelines))
-        ));
 
-        variableSpinner.setAdapter(createSpinnerAdapter(
-                new ArrayList<>(Arrays.asList(variables))
-        ));
+        timelineSpinner.setAdapter(
+                createSpinnerAdapter(
+                        new ArrayList<>(Arrays.asList(timelines))
+                )
+        );
 
-        goalTypeSpinner.setAdapter(createSpinnerAdapter(
-                new ArrayList<>(Arrays.asList(goalTypes))
-        ));
+        variableSpinner.setAdapter(
+                createSpinnerAdapter(
+                        new ArrayList<>(Arrays.asList(variables))
+                )
+        );
+
+        goalTypeSpinner.setAdapter(
+                createSpinnerAdapter(
+                        new ArrayList<>(Arrays.asList(goalTypes))
+                )
+        );
 
         timelineSpinner.setSelection(1);
 
         int savedGoalType = preferences.getInt(
-                KEY_HOME_GOAL_TYPE, 0
+                KEY_HOME_GOAL_TYPE,
+                0
         );
 
-        if (savedGoalType < 0 || savedGoalType >= goalTypes.length) {
+        if (savedGoalType < 0
+                || savedGoalType >= goalTypes.length) {
+
             savedGoalType = 0;
         }
 
@@ -486,40 +629,47 @@ public class Option2Activity extends AppCompatActivity {
 
         timelineSpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
+
                     @Override
                     public void onItemSelected(
                             AdapterView<?> parent,
                             View view,
                             int position,
                             long id) {
+
                         refreshGraphs();
                     }
 
                     @Override
-                    public void onNothingSelected(AdapterView<?> parent) {
+                    public void onNothingSelected(
+                            AdapterView<?> parent) {
                     }
                 }
         );
 
         variableSpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
+
                     @Override
                     public void onItemSelected(
                             AdapterView<?> parent,
                             View view,
                             int position,
                             long id) {
+
                         refreshGraphs();
                     }
 
                     @Override
-                    public void onNothingSelected(AdapterView<?> parent) {
+                    public void onNothingSelected(
+                            AdapterView<?> parent) {
                     }
                 }
         );
 
         goalTypeSpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
+
                     @Override
                     public void onItemSelected(
                             AdapterView<?> parent,
@@ -536,13 +686,15 @@ public class Option2Activity extends AppCompatActivity {
                     }
 
                     @Override
-                    public void onNothingSelected(AdapterView<?> parent) {
+                    public void onNothingSelected(
+                            AdapterView<?> parent) {
                     }
                 }
         );
 
         goalWorkoutSpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
+
                     @Override
                     public void onItemSelected(
                             AdapterView<?> parent,
@@ -550,7 +702,9 @@ public class Option2Activity extends AppCompatActivity {
                             int position,
                             long id) {
 
-                        if (updatingGoalSpinner) return;
+                        if (updatingGoalSpinner) {
+                            return;
+                        }
 
                         if (position >= 0
                                 && position < selectedWorkouts.size()) {
@@ -571,7 +725,8 @@ public class Option2Activity extends AppCompatActivity {
                     }
 
                     @Override
-                    public void onNothingSelected(AdapterView<?> parent) {
+                    public void onNothingSelected(
+                            AdapterView<?> parent) {
                     }
                 }
         );
@@ -585,6 +740,7 @@ public class Option2Activity extends AppCompatActivity {
                 android.R.layout.simple_spinner_item,
                 values
         ) {
+
             @Override
             public View getView(
                     int position,
@@ -592,10 +748,13 @@ public class Option2Activity extends AppCompatActivity {
                     ViewGroup parent) {
 
                 TextView text = (TextView) super.getView(
-                        position, convertView, parent
+                        position,
+                        convertView,
+                        parent
                 );
 
                 text.setTextColor(Color.WHITE);
+
                 return text;
             }
 
@@ -606,11 +765,15 @@ public class Option2Activity extends AppCompatActivity {
                     ViewGroup parent) {
 
                 TextView text = (TextView) super.getDropDownView(
-                        position, convertView, parent
+                        position,
+                        convertView,
+                        parent
                 );
 
                 text.setTextColor(Color.WHITE);
-                text.setBackgroundColor(Color.rgb(41, 45, 53));
+                text.setBackgroundColor(
+                        Color.rgb(41, 45, 53)
+                );
 
                 return text;
             }
@@ -618,7 +781,10 @@ public class Option2Activity extends AppCompatActivity {
     }
 
     private void updateGoalWorkoutSpinner() {
-        if (goalWorkoutSpinner == null) return;
+
+        if (goalWorkoutSpinner == null) {
+            return;
+        }
 
         updatingGoalSpinner = true;
 
@@ -631,12 +797,16 @@ public class Option2Activity extends AppCompatActivity {
         goalWorkoutSpinner.setAdapter(adapter);
 
         if (spinnerItems.isEmpty()) {
+
             goalSelectedWorkout = "";
+
         } else {
+
             int selectedPosition =
                     spinnerItems.indexOf(goalSelectedWorkout);
 
             if (selectedPosition < 0) {
+
                 selectedPosition = 0;
                 goalSelectedWorkout = spinnerItems.get(0);
             }
@@ -645,7 +815,10 @@ public class Option2Activity extends AppCompatActivity {
         }
 
         preferences.edit()
-                .putString(KEY_GOAL_WORKOUT, goalSelectedWorkout)
+                .putString(
+                        KEY_GOAL_WORKOUT,
+                        goalSelectedWorkout
+                )
                 .apply();
 
         updatingGoalSpinner = false;
@@ -658,24 +831,31 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
 
     private void setupButtons() {
-        btnSelectWorkout.setOnClickListener(v ->
-                openWorkoutSelection()
+
+        btnSelectWorkout.setOnClickListener(
+                v -> openWorkoutSelection()
         );
 
-        btnResetWorkouts.setOnClickListener(v ->
-                resetSelectedWorkouts()
+        btnResetWorkouts.setOnClickListener(
+                v -> resetSelectedWorkouts()
         );
 
-        saveGoalButton.setOnClickListener(v -> saveGoal());
+        saveGoalButton.setOnClickListener(
+                v -> saveGoal()
+        );
     }
 
     private void openWorkoutSelection() {
+
         Intent intent = new Intent(
                 Option2Activity.this,
                 Option1Activity.class
         );
 
-        intent.putExtra("PROGRESS_SELECTION_MODE", true);
+        intent.putExtra(
+                "PROGRESS_SELECTION_MODE",
+                true
+        );
 
         intent.putStringArrayListExtra(
                 "SELECTED_EXERCISES",
@@ -694,17 +874,23 @@ public class Option2Activity extends AppCompatActivity {
             int resultCode,
             Intent data) {
 
-        super.onActivityResult(requestCode, resultCode, data);
+        super.onActivityResult(
+                requestCode,
+                resultCode,
+                data
+        );
 
         if (requestCode == REQUEST_PROGRESS_WORKOUT
                 && resultCode == RESULT_OK
                 && data != null) {
 
             ArrayList<String> returnedWorkouts =
-                    data.getStringArrayListExtra("SELECTED_EXERCISES");
+                    data.getStringArrayListExtra(
+                            "SELECTED_EXERCISES"
+                    );
 
-            // Compatibility with the older single-selection result.
             if (returnedWorkouts == null) {
+
                 String singleWorkout =
                         data.getStringExtra("SELECTED_EXERCISE");
 
@@ -712,7 +898,10 @@ public class Option2Activity extends AppCompatActivity {
 
                 if (singleWorkout != null
                         && !singleWorkout.trim().isEmpty()) {
-                    returnedWorkouts.add(singleWorkout.trim());
+
+                    returnedWorkouts.add(
+                            singleWorkout.trim()
+                    );
                 }
             }
 
@@ -720,7 +909,10 @@ public class Option2Activity extends AppCompatActivity {
                     new LinkedHashSet<>();
 
             for (String workout : returnedWorkouts) {
-                if (workout != null && !workout.trim().isEmpty()) {
+
+                if (workout != null
+                        && !workout.trim().isEmpty()) {
+
                     unique.add(workout.trim());
                 }
             }
@@ -729,11 +921,14 @@ public class Option2Activity extends AppCompatActivity {
             selectedWorkouts.addAll(unique);
 
             if (!selectedWorkouts.contains(goalSelectedWorkout)) {
+
                 goalSelectedWorkout = selectedWorkouts.isEmpty()
-                        ? "" : selectedWorkouts.get(0);
+                        ? ""
+                        : selectedWorkouts.get(0);
             }
 
             saveWorkoutSelections();
+
             updateWorkoutSelectionDisplay();
             updateGoalWorkoutSpinner();
             refreshGraphs();
@@ -752,10 +947,18 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
 
     private void loadCompletedWorkouts() {
-        completedWorkoutsRef.addValueEventListener(
+
+        if (completedWorkoutsRef == null) {
+            return;
+        }
+
+        completedWorkoutsListener =
                 new ValueEventListener() {
+
                     @Override
-                    public void onDataChange(DataSnapshot snapshot) {
+                    public void onDataChange(
+                            DataSnapshot snapshot) {
+
                         completedSessions.clear();
 
                         for (DataSnapshot sessionSnapshot
@@ -769,6 +972,7 @@ public class Option2Activity extends AppCompatActivity {
                                     .getValue(String.class);
 
                             if (session.sessionId == null) {
+
                                 session.sessionId =
                                         sessionSnapshot.getKey();
                             }
@@ -781,8 +985,13 @@ public class Option2Activity extends AppCompatActivity {
                                     .child("completed")
                                     .getValue(Boolean.class);
 
-                            if (completed != null && !completed) continue;
-                            if (session.date == null) continue;
+                            if (completed != null && !completed) {
+                                continue;
+                            }
+
+                            if (session.date == null) {
+                                continue;
+                            }
 
                             DataSnapshot exercisesSnapshot =
                                     sessionSnapshot.child("exercises");
@@ -805,15 +1014,20 @@ public class Option2Activity extends AppCompatActivity {
                                         exerciseSnapshot.child("sets")
                                 );
 
-                                Object weightValue = exerciseSnapshot
-                                        .child("weight").getValue();
+                                Object weightValue =
+                                        exerciseSnapshot
+                                                .child("weight")
+                                                .getValue();
 
-                                exercise.weight = weightValue == null
-                                        ? null : weightValue.toString();
+                                exercise.weight =
+                                        weightValue == null
+                                                ? null
+                                                : weightValue.toString();
 
-                                exercise.weightUnit = exerciseSnapshot
-                                        .child("weightUnit")
-                                        .getValue(String.class);
+                                exercise.weightUnit =
+                                        exerciseSnapshot
+                                                .child("weightUnit")
+                                                .getValue(String.class);
 
                                 if (exercise.name != null) {
                                     session.exercises.add(exercise);
@@ -837,18 +1051,29 @@ public class Option2Activity extends AppCompatActivity {
 
                     @Override
                     public void onCancelled(DatabaseError error) {
+
                         Toast.makeText(
                                 Option2Activity.this,
                                 "Could not load workout history: "
                                         + error.getMessage(),
                                 Toast.LENGTH_LONG
                         ).show();
+
+                        android.util.Log.e(
+                                "ProgressFirebase",
+                                "Could not load completed workouts",
+                                error.toException()
+                        );
                     }
-                }
+                };
+
+        completedWorkoutsRef.addValueEventListener(
+                completedWorkoutsListener
         );
     }
 
     private int getNumber(DataSnapshot snapshot) {
+
         Object value = snapshot.getValue();
 
         if (value instanceof Number) {
@@ -856,6 +1081,7 @@ public class Option2Activity extends AppCompatActivity {
         }
 
         if (value != null) {
+
             try {
                 return Integer.parseInt(value.toString());
             } catch (NumberFormatException ignored) {
@@ -866,13 +1092,21 @@ public class Option2Activity extends AppCompatActivity {
     }
 
     private long parseDate(String date) {
+
         try {
+
             SimpleDateFormat format =
-                    new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                    new SimpleDateFormat(
+                            "yyyy-MM-dd",
+                            Locale.US
+                    );
 
             Date parsed = format.parse(date);
+
             return parsed == null ? 0 : parsed.getTime();
+
         } catch (ParseException e) {
+
             return 0;
         }
     }
@@ -882,25 +1116,34 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
 
     private int getTimelineDays() {
-        int position = timelineSpinner.getSelectedItemPosition();
+
+        int position =
+                timelineSpinner.getSelectedItemPosition();
 
         switch (position) {
+
             case 0:
                 return 7;
+
             case 1:
                 return 30;
+
             case 2:
                 return 90;
+
             case 3:
                 return 180;
+
             case 4:
                 return 365;
+
             default:
                 return 3650;
         }
     }
 
     private List<CompletedSession> getFilteredSessions() {
+
         long now = System.currentTimeMillis();
 
         if (timelineSpinner.getSelectedItemPosition() == 5) {
@@ -908,17 +1151,25 @@ public class Option2Activity extends AppCompatActivity {
         }
 
         Calendar calendar = Calendar.getInstance();
+
         calendar.setTimeInMillis(now);
-        calendar.add(Calendar.DAY_OF_YEAR, -getTimelineDays());
+        calendar.add(
+                Calendar.DAY_OF_YEAR,
+                -getTimelineDays()
+        );
 
         long startTime = calendar.getTimeInMillis();
 
-        ArrayList<CompletedSession> filtered = new ArrayList<>();
+        ArrayList<CompletedSession> filtered =
+                new ArrayList<>();
 
         for (CompletedSession session : completedSessions) {
+
             long sessionTime = parseDate(session.date);
 
-            if (sessionTime >= startTime && sessionTime <= now) {
+            if (sessionTime >= startTime
+                    && sessionTime <= now) {
+
                 filtered.add(session);
             }
         }
@@ -931,22 +1182,32 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
 
     private void refreshGraphs() {
-        if (workoutGraph == null || goalGraph == null
-                || timelineSpinner == null || variableSpinner == null
+
+        if (workoutGraph == null
+                || goalGraph == null
+                || timelineSpinner == null
+                || variableSpinner == null
                 || goalTypeSpinner == null) {
+
             return;
         }
 
-        List<CompletedSession> filtered = getFilteredSessions();
+        List<CompletedSession> filtered =
+                getFilteredSessions();
 
         int variablePosition =
                 variableSpinner.getSelectedItemPosition();
 
         if (variablePosition == 0) {
+
             showWorkoutsByWeekday(filtered);
+
         } else if (variablePosition == 1) {
+
             showExerciseHistory(filtered, false);
+
         } else {
+
             showExerciseHistory(filtered, true);
         }
 
@@ -963,6 +1224,7 @@ public class Option2Activity extends AppCompatActivity {
         float[] values = new float[7];
 
         for (CompletedSession session : sessions) {
+
             long time = parseDate(session.date);
 
             Calendar calendar = Calendar.getInstance();
@@ -979,7 +1241,12 @@ public class Option2Activity extends AppCompatActivity {
         );
 
         workoutGraph.setData(
-                labels, values, 0, true, "Workouts", false
+                labels,
+                values,
+                0,
+                true,
+                "Workouts",
+                false
         );
     }
 
@@ -998,44 +1265,63 @@ public class Option2Activity extends AppCompatActivity {
         );
 
         if (selectedWorkouts.isEmpty()) {
+
             workoutGraph.setMessage(
                     "Choose one or more workouts to see their history."
             );
+
             return;
         }
 
         TreeSet<String> dateSet = new TreeSet<>();
 
-        LinkedHashMap<String, LinkedHashMap<String, ArrayList<Float>>>
-                collected = new LinkedHashMap<>();
+        LinkedHashMap<
+                String,
+                LinkedHashMap<String, ArrayList<Float>>
+                > collected = new LinkedHashMap<>();
 
         for (String workout : selectedWorkouts) {
-            collected.put(workout, new LinkedHashMap<>());
+
+            collected.put(
+                    workout,
+                    new LinkedHashMap<>()
+            );
         }
 
         for (CompletedSession session : sessions) {
-            if (session.date == null) continue;
+
+            if (session.date == null) {
+                continue;
+            }
 
             for (ExerciseRecord exercise : session.exercises) {
-                String matchingWorkout = findSelectedWorkout(
-                        exercise.name
-                );
 
-                if (matchingWorkout == null) continue;
+                String matchingWorkout =
+                        findSelectedWorkout(exercise.name);
+
+                if (matchingWorkout == null) {
+                    continue;
+                }
 
                 Float value;
 
                 if (showWeight) {
+
                     value = parseWeightKg(
                             exercise.weight,
                             exercise.weightUnit
                     );
+
                 } else {
+
                     value = exercise.reps > 0
-                            ? (float) exercise.reps : null;
+                            ? (float) exercise.reps
+                            : null;
                 }
 
-                if (value == null) continue;
+                if (value == null) {
+                    continue;
+                }
 
                 dateSet.add(session.date);
 
@@ -1043,6 +1329,7 @@ public class Option2Activity extends AppCompatActivity {
                         collected.get(matchingWorkout);
 
                 if (!byDate.containsKey(session.date)) {
+
                     byDate.put(
                             session.date,
                             new ArrayList<>()
@@ -1054,18 +1341,23 @@ public class Option2Activity extends AppCompatActivity {
         }
 
         if (dateSet.isEmpty()) {
+
             workoutGraph.setMessage(
                     "No recorded "
-                            + (showWeight ? "weight" : "repetition")
+                            + (showWeight
+                            ? "weight"
+                            : "repetition")
                             + " history for the selected workouts."
             );
+
             return;
         }
 
         ArrayList<String> sortedDates =
                 new ArrayList<>(dateSet);
 
-        String[] labels = new String[sortedDates.size()];
+        String[] labels =
+                new String[sortedDates.size()];
 
         for (int i = 0; i < sortedDates.size(); i++) {
             labels[i] = shortDate(sortedDates.get(i));
@@ -1075,18 +1367,23 @@ public class Option2Activity extends AppCompatActivity {
                 selectedWorkouts.toArray(new String[0]);
 
         float[][] seriesValues =
-                new float[selectedWorkouts.size()][sortedDates.size()];
+                new float[selectedWorkouts.size()]
+                        [sortedDates.size()];
 
-        int[] colors = new int[selectedWorkouts.size()];
+        int[] colors =
+                new int[selectedWorkouts.size()];
 
         for (int workoutIndex = 0;
              workoutIndex < selectedWorkouts.size();
              workoutIndex++) {
 
-            String workout = selectedWorkouts.get(workoutIndex);
+            String workout =
+                    selectedWorkouts.get(workoutIndex);
 
             colors[workoutIndex] =
-                    graphColors[workoutIndex % graphColors.length];
+                    graphColors[
+                            workoutIndex % graphColors.length
+                            ];
 
             LinkedHashMap<String, ArrayList<Float>> byDate =
                     collected.get(workout);
@@ -1097,12 +1394,16 @@ public class Option2Activity extends AppCompatActivity {
 
                 String date = sortedDates.get(dateIndex);
 
-                ArrayList<Float> values = byDate.get(date);
+                ArrayList<Float> values =
+                        byDate.get(date);
 
                 if (values == null || values.isEmpty()) {
+
                     seriesValues[workoutIndex][dateIndex] =
                             Float.NaN;
+
                 } else {
+
                     float total = 0;
 
                     for (Float value : values) {
@@ -1124,10 +1425,16 @@ public class Option2Activity extends AppCompatActivity {
     }
 
     private String findSelectedWorkout(String exerciseName) {
-        if (exerciseName == null) return null;
+
+        if (exerciseName == null) {
+            return null;
+        }
 
         for (String selected : selectedWorkouts) {
-            if (selected.equalsIgnoreCase(exerciseName.trim())) {
+
+            if (selected.equalsIgnoreCase(
+                    exerciseName.trim()
+            )) {
                 return selected;
             }
         }
@@ -1135,48 +1442,73 @@ public class Option2Activity extends AppCompatActivity {
         return null;
     }
 
-    private Float parseWeightKg(String weightText, String unit) {
+    private Float parseWeightKg(
+            String weightText,
+            String unit) {
+
         if (weightText == null
                 || weightText.trim().isEmpty()
                 || weightText.equals("--")) {
+
             return null;
         }
 
         try {
+
             float value = Float.parseFloat(
                     weightText.replace(",", ".").trim()
             );
 
-            if (value <= 0) return null;
+            if (value <= 0) {
+                return null;
+            }
 
             if (unit != null
                     && (unit.equalsIgnoreCase("LB")
                     || unit.equalsIgnoreCase("LBS"))) {
+
                 value *= 0.45359237f;
             }
 
             return value;
+
         } catch (NumberFormatException e) {
+
             return null;
         }
     }
 
     private String shortDate(String date) {
+
         try {
+
             SimpleDateFormat input =
-                    new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                    new SimpleDateFormat(
+                            "yyyy-MM-dd",
+                            Locale.US
+                    );
 
             SimpleDateFormat output =
-                    new SimpleDateFormat("MM/dd", Locale.US);
+                    new SimpleDateFormat(
+                            "MM/dd",
+                            Locale.US
+                    );
 
             Date parsed = input.parse(date);
-            return parsed == null ? date : output.format(parsed);
+
+            return parsed == null
+                    ? date
+                    : output.format(parsed);
+
         } catch (ParseException e) {
+
             return date;
         }
     }
 
-    private float[] toFloatArray(ArrayList<Float> values) {
+    private float[] toFloatArray(
+            ArrayList<Float> values) {
+
         float[] result = new float[values.size()];
 
         for (int i = 0; i < values.size(); i++) {
@@ -1191,57 +1523,73 @@ public class Option2Activity extends AppCompatActivity {
     // =================================================
 
     private String getGoalKey() {
+
         String workoutKey = goalSelectedWorkout
                 .toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9]", "_");
 
-        String type = goalTypeSpinner.getSelectedItemPosition() == 0
-                ? "reps"
-                : "weight";
+        String type =
+                goalTypeSpinner.getSelectedItemPosition() == 0
+                        ? "reps"
+                        : "weight";
 
         return workoutKey + "_" + type;
     }
 
     private void saveGoal() {
+
         if (goalSelectedWorkout.isEmpty()) {
+
             Toast.makeText(
                     this,
                     "Please select a Goal Workout first.",
                     Toast.LENGTH_SHORT
             ).show();
+
             return;
         }
 
-        String input = goalEditText.getText().toString().trim();
+        String input =
+                goalEditText.getText().toString().trim();
 
         if (input.isEmpty()) {
+
             Toast.makeText(
                     this,
                     "Please enter a target.",
                     Toast.LENGTH_SHORT
             ).show();
+
             return;
         }
 
         float target;
 
         try {
-            target = Float.parseFloat(input.replace(",", "."));
+
+            target = Float.parseFloat(
+                    input.replace(",", ".")
+            );
+
         } catch (NumberFormatException e) {
+
             Toast.makeText(
                     this,
                     "Please enter a valid number.",
                     Toast.LENGTH_SHORT
             ).show();
+
             return;
         }
 
         if (target <= 0) {
+
             Toast.makeText(
                     this,
                     "Goal must be greater than zero.",
                     Toast.LENGTH_SHORT
             ).show();
+
             return;
         }
 
@@ -1260,20 +1608,32 @@ public class Option2Activity extends AppCompatActivity {
     }
 
     private float getSavedGoal() {
-        if (goalSelectedWorkout.isEmpty()) return 0;
-        return preferences.getFloat(getGoalKey(), 0);
+
+        if (goalSelectedWorkout.isEmpty()) {
+            return 0;
+        }
+
+        return preferences.getFloat(
+                getGoalKey(),
+                0
+        );
     }
 
     private void loadGoal() {
-        if (goalEditText == null || goalDescriptionTextView == null) {
+
+        if (goalEditText == null
+                || goalDescriptionTextView == null) {
             return;
         }
 
         if (goalSelectedWorkout.isEmpty()) {
+
             goalEditText.setText("");
+
             goalDescriptionTextView.setText(
                     "Choose a Goal Workout to set a goal."
             );
+
             return;
         }
 
@@ -1283,41 +1643,97 @@ public class Option2Activity extends AppCompatActivity {
                 goalTypeSpinner.getSelectedItemPosition() == 0;
 
         if (target > 0) {
-            goalEditText.setText(formatNumber(target));
+
+            goalEditText.setText(
+                    formatNumber(target)
+            );
 
             goalDescriptionTextView.setText(
-                    goalSelectedWorkout + " goal: "
+                    goalSelectedWorkout
+                            + " goal: "
                             + formatNumber(target)
-                            + (repsGoal ? " reps per set" : " kg")
+                            + (repsGoal
+                            ? " reps per set"
+                            : " kg")
             );
+
         } else {
+
             goalEditText.setText("");
 
             goalDescriptionTextView.setText(
-                    "No " + (repsGoal ? "rep" : "weight")
-                            + " goal set for " + goalSelectedWorkout
+                    "No "
+                            + (repsGoal ? "rep" : "weight")
+                            + " goal set for "
+                            + goalSelectedWorkout
             );
         }
     }
 
     private String formatNumber(float value) {
+
         if (value == (int) value) {
             return String.valueOf((int) value);
         }
 
-        return String.format(Locale.US, "%.1f", value);
+        return String.format(
+                Locale.US,
+                "%.1f",
+                value
+        );
     }
 
     // =================================================
     // SINGLE-WORKOUT GOAL GRAPH
     // =================================================
+    private void updateGoalAchievement(
+            ArrayList<Float> values, float target, boolean repsGoal) {
+
+        if (target <= 0 || values.isEmpty()) {
+            goalPercentageTextView.setText("Goal Achievement: --%");
+            goalProgressBar.setProgress(0);
+            goalRemainingTextView.setText(
+                    target <= 0 ? "Set a goal first."
+                            : "No workout data available"
+            );
+            return;
+        }
+
+        float current = values.get(values.size() - 1);
+
+        int percentage = Math.round((current / target) * 100);
+
+        goalPercentageTextView.setText(
+                "Goal Achievement: " + percentage + "%"
+        );
+        goalProgressBar.setProgress(
+                Math.min(percentage, 100)
+        );
+
+        float remaining = Math.max(target - current, 0);
+
+        if (current >= target) {
+            goalRemainingTextView.setText("Goal achieved!");
+        } else {
+            goalRemainingTextView.setText(
+                    formatNumber(remaining)
+                            + (repsGoal ? " more reps" : " more kg")
+                            + " to reach your goal!"
+            );
+        }
+    }
 
     private void showGoalGraph(List<CompletedSession> sessions) {
         if (goalSelectedWorkout.isEmpty()) {
+
             tvGoalGraphTitle.setText("Goal Progress");
+            goalPercentageTextView.setText("Goal Achievement: --%");
+            goalProgressBar.setProgress(0);
+            goalRemainingTextView.setText("Choose a Goal Workout.");
             goalGraph.setMessage(
                     "Choose a Goal Workout to see goal progress."
             );
+
             return;
         }
 
@@ -1330,29 +1746,43 @@ public class Option2Activity extends AppCompatActivity {
         ArrayList<Float> values = new ArrayList<>();
 
         for (CompletedSession session : sessions) {
+
             for (ExerciseRecord exercise : session.exercises) {
-                if (!exercise.name.equalsIgnoreCase(
-                        goalSelectedWorkout)) {
+                if (exercise.name == null ||
+                        !exercise.name.trim().equalsIgnoreCase(
+                                goalSelectedWorkout.trim())) {
                     continue;
                 }
 
                 if (repsGoal) {
-                    if (exercise.reps <= 0) continue;
+
+                    if (exercise.reps <= 0) {
+                        continue;
+                    }
+
                     values.add((float) exercise.reps);
+
                 } else {
+
                     Float weight = parseWeightKg(
                             exercise.weight,
                             exercise.weightUnit
                     );
 
-                    if (weight == null) continue;
+                    if (weight == null) {
+                        continue;
+                    }
+
                     values.add(weight);
                 }
 
-                labels.add(shortDate(session.date));
+                labels.add(
+                        shortDate(session.date)
+                );
             }
         }
 
+        updateGoalAchievement(values, target, repsGoal);
         String unit = repsGoal ? "Reps per Set" : "Weight (kg)";
 
         tvGoalGraphTitle.setText(
@@ -1360,9 +1790,11 @@ public class Option2Activity extends AppCompatActivity {
         );
 
         if (target <= 0) {
+
             goalGraph.setMessage(
                     "Set a goal to display your target line."
             );
+
             return;
         }
 
@@ -1376,18 +1808,39 @@ public class Option2Activity extends AppCompatActivity {
         );
     }
 
+    // =================================================
+    // CLEANUP
+    // =================================================
+
+    @Override
+    protected void onDestroy() {
+
+        if (completedWorkoutsRef != null
+                && completedWorkoutsListener != null) {
+
+            completedWorkoutsRef.removeEventListener(
+                    completedWorkoutsListener
+            );
+        }
+
+        super.onDestroy();
+    }
 
     // =================================================
     // DATA CLASSES
     // =================================================
 
     private static class CompletedSession {
+
         String sessionId;
         String date;
-        ArrayList<ExerciseRecord> exercises = new ArrayList<>();
+
+        ArrayList<ExerciseRecord> exercises =
+                new ArrayList<>();
     }
 
     private static class ExerciseRecord {
+
         String name;
         int reps;
         int sets;

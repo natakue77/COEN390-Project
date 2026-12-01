@@ -21,6 +21,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelUuid;
+import android.util.Log;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -42,6 +43,8 @@ import android.annotation.SuppressLint;
                 UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 
         private static final int SAMPLE_SIZE = 48;
+
+    private static final String TAG = "BarbellBLE";
 
         // Communication with MainActivity / SensorProcessor
         public interface Listener {
@@ -91,10 +94,12 @@ import android.annotation.SuppressLint;
         }
 
         private void status(String message) {
+            Log.i(TAG, message);
             mainHandler.post(() -> listener.onStatus(message));
         }
 
         private void error(String message) {
+            Log.i(TAG, message);
             mainHandler.post(() -> listener.onError(message));
         }
 
@@ -144,9 +149,7 @@ import android.annotation.SuppressLint;
 
             status("Scanning for Barbell Tracker...");
 
-            ScanFilter filter = new ScanFilter.Builder()
-                    .setServiceUuid(new ParcelUuid(SERVICE_UUID))
-                    .build();
+
 
             ScanSettings settings = new ScanSettings.Builder()
                     .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
@@ -154,11 +157,23 @@ import android.annotation.SuppressLint;
 
             scanning = true;
 
-            scanner.startScan(
-                    Collections.singletonList(filter),
-                    settings,
-                    scanCallback
+
+            BluetoothDevice device =
+                    adapter.getRemoteDevice("A0:F2:62:A4:02:AA");
+
+            scanning = false;
+            connecting = true;
+
+            status("Connecting directly to ESP32...");
+
+            gatt = device.connectGatt(
+                    context,
+                    false,
+                    gattCallback,
+                    BluetoothDevice.TRANSPORT_LE
             );
+
+
 
             mainHandler.postDelayed(() -> {
                 if (scanning) {
@@ -166,18 +181,30 @@ import android.annotation.SuppressLint;
                     error("Barbell Tracker not found");
 
                     if (!manuallyDisconnected) {
-                        scheduleReconnect();
+                        //scheduleReconnect();
                     }
                 }
-            }, 10000);
+            }, 30000);
         }
 
         private final ScanCallback scanCallback = new ScanCallback() {
 
             @Override
             public void onScanResult(int callbackType, ScanResult result) {
+                String name = result.getScanRecord() != null
+                        ? result.getScanRecord().getDeviceName()
+                        : null;
+
+                Log.d("BarbellBLE", "SCAN RESULT: "
+                        + name + " | RSSI: " + result.getRssi());
 
                 if (!scanning || !hasPermissions()) return;
+
+                Log.d("BarbellBLE", "Found BLE device: " + name);
+
+                if (!"Barbell Tracker".equals(name)) {
+                    return;
+                }
 
                 stopScan();
                 connecting = true;
@@ -342,46 +369,6 @@ import android.annotation.SuppressLint;
                         if (DATA_UUID.equals(uuid)) {
                             status("Receiving IMU samples");
 
-                            BluetoothGattService service = g.getService(SERVICE_UUID);
-
-                            if (service == null) return;
-
-                            BluetoothGattCharacteristic heartChar =
-                                    service.getCharacteristic(HEART_RATE_UUID);
-
-                            if (heartChar == null) {
-                                error("Heart rate characteristic not found");
-                                return;
-                            }
-
-                            if (!g.setCharacteristicNotification(heartChar, true)) {
-                                error("Could not enable heart rate notifications");
-                                return;
-                            }
-
-                            BluetoothGattDescriptor heartDescriptor =
-                                    heartChar.getDescriptor(CCCD_UUID);
-
-                            if (heartDescriptor == null) {
-                                error("Heart rate descriptor not found");
-                                return;
-                            }
-
-                            byte[] enable =
-                                    BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE;
-
-                            if (Build.VERSION.SDK_INT >= 33) {
-                                if (g.writeDescriptor(heartDescriptor, enable)
-                                        != android.bluetooth.BluetoothStatusCodes.SUCCESS) {
-                                    error("Could not subscribe to heart rate");
-                                }
-                            } else {
-                                heartDescriptor.setValue(enable);
-
-                                if (!g.writeDescriptor(heartDescriptor)) {
-                                    error("Could not subscribe to heart rate");
-                                }
-                            }
 
                         } else if (HEART_RATE_UUID.equals(uuid)) {
                             status("Receiving IMU and heart rate");

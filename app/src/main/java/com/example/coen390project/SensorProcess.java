@@ -78,7 +78,7 @@ public class SensorProcess {
 
         long now = android.os.SystemClock.elapsedRealtime();
 
-        if (now - lastPrint >= 1000) {
+       /* if (now - lastPrint >= 1000) {
             android.util.Log.d("BarbellBLE",
                     "X Maximum: " + maxX + " | X Minimum: " + minX);
             android.util.Log.d("BarbellBLE",
@@ -87,7 +87,7 @@ public class SensorProcess {
             maxX = Double.NEGATIVE_INFINITY;
             minX = Double.POSITIVE_INFINITY;
             lastPrint = now;
-        }
+        }*/
 
 
         /*if (sample.sequence % 100 == 0) {
@@ -176,6 +176,7 @@ public class SensorProcess {
         android.util.Log.d("BarbellBLE",
                 "Learning samples recorded: " + learningSamples.size());
         boolean success = repCounter.learn(learningSamples);
+        workoutActive = success;
 
         android.util.Log.d("BarbellBLE",
                 success
