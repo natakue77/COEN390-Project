@@ -19,13 +19,13 @@
             android:layout_height="105dp"
             android:src="@drawable/img_workouts"
             android:scaleType="fitCenter"
-            android:contentDescription="Rep Tracker logo"
+            android:contentDescription="T-Rep logo"
             android:layout_marginBottom="20dp"/>
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="REP TRACKER"
+            android:text="T-Rep"
             android:textColor="#FFFFFF"
             android:textSize="28sp"
             android:textStyle="bold"
