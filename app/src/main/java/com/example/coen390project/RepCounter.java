@@ -169,7 +169,7 @@ public class RepCounter {
         // When the movement has run much longer than one rep, check whether its start already
         // matches a whole rep; if so, count it and keep the rest as the start of the next rep.
         int refFrames = (int) Math.max(10, referenceDurationUs / SAMPLE_INTERVAL_US);
-        if (segment.size() >= refFrames * 0.8 && segment.size() % 5 == 0
+        if (segment.size() >= refFrames * 1.0 && segment.size() % 5 == 0
                 && countLeadingRep(refFrames)) {
             return true;
         }
