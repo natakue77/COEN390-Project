@@ -45,4 +45,20 @@
     <style name="Theme.Coen390Project"
         parent="Base.Theme.Coen390Project" />
 
+    <style name="Theme.Coen390Project.Splash" parent="Theme.SplashScreen">
+
+        <item name="windowSplashScreenBackground">
+            @color/ic_launcher_background
+        </item>
+
+        <item name="windowSplashScreenAnimatedIcon">
+            @drawable/splash_logo
+        </item>
+
+        <item name="postSplashScreenTheme">
+            @style/Theme.Coen390Project
+        </item>
+
+    </style>
+
 </resources>

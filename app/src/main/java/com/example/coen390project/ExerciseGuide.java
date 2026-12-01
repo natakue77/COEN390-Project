@@ -308,10 +308,7 @@ public class ExerciseGuide {
             paint.setTextSize(12);
             paint.setTypeface(Typeface.DEFAULT_BOLD);
 
-
             float centerY = height * 0.60f;
-
-
 
             paint.setColor(ACCENT);
             paint.setTextSize(30);
